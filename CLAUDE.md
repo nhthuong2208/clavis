@@ -3,7 +3,7 @@
 @AGENTS.md
 
 - Tên app: CLAVIS (Contextual Learning And Vocabulary In Spaced repetition). Repo/package: `clavis`.
-- Đọc PLAN.md trước khi làm. Chỉ làm giai đoạn được yêu cầu. Giai đoạn 1 (khung + dữ liệu + đăng nhập) đã xong.
+- Đọc PLAN.md trước khi làm. Chỉ làm giai đoạn được yêu cầu. Đã xong: Giai đoạn 1 (khung, dữ liệu, đăng nhập), Giai đoạn 2 (kho từ, nhập tay/CSV, ôn FSRS).
 - UI và nội dung hiển thị bằng tiếng Việt; code, tên biến, comment, commit bằng tiếng Anh.
 - Package manager: **pnpm**. Trước khi báo xong chạy: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
 
@@ -18,6 +18,9 @@
   (dựa trên **Base UI**, không phải Radix). Thêm component: `pnpm dlx shadcn@latest add <name>`.
 - Supabase: Postgres + Auth + Storage, qua `@supabase/ssr`. zod v4 để validate.
 - Test: vitest (`*.test.ts` đặt cạnh file nguồn).
+- `ts-fsrs` **v6** (API mới, mặc định FSRS-7, cần Node ≥ 24): chỉ dùng qua `lib/srs/scheduler.ts` (class `Scheduler`,
+  tạo bất đồng bộ bằng `Scheduler.create(retention)`). `cards.fsrs` lưu card dạng JSON (ngày là chuỗi ISO).
+- `pinyin-pro` (pinyin, `toneSandhi: false`), `opencc-js/t2cn` (phồn → giản) — chỉ dùng qua `lib/lang/zh.ts`.
 
 ## Cấu trúc
 - `app/(app)/*` — 6 trang chính (Hôm nay `/`, `/review`, `/import`, `/library`, `/context`, `/settings`) dùng chung `app/(app)/layout.tsx`.
@@ -26,6 +29,9 @@
 - `components/ui/*` — shadcn (đã chỉnh: nút/ô nhập cao 44px trên mobile).
 - `lib/supabase/{client,server,proxy}.ts` — tạo Supabase client cho browser / server / proxy.
 - `lib/auth/*` — `isOwnerEmail`, `requireOwner()` (DAL), server actions đăng nhập/đăng xuất.
+- `lib/db/*` — truy vấn Supabase (nhận `SupabaseClient` làm tham số). `lib/settings.ts` — cài đặt học (bảng `settings`, key `study`, zod).
+- `lib/srs/*` — `scheduler.ts` (bọc ts-fsrs), `queue.ts` (xây hàng đợi, bury siblings, chèn từ mới, requeue), `status.ts`, `day.ts`.
+- `lib/import/parse-text.ts` — tách dòng/CSV/TSV/Anki thành `{term, reading?, meaning?}`.
 - `supabase/migrations/*.sql` — schema. Mọi thay đổi DB là một migration mới (không sửa migration đã chạy).
 
 ## Bảo mật & đăng nhập
@@ -33,7 +39,9 @@
   `proxy.ts` chặn/sign-out session không phải owner; **RLS** trên mọi bảng dùng `private.is_owner()`
   (so email trong JWT với bảng `private.app_owner`).
 - Bảng mới: luôn `enable row level security` + policy `owner_all` dùng `(select private.is_owner())`, và `revoke all ... from anon`.
-- Mọi Server Action / Route Handler đụng dữ liệu phải gọi `requireOwner()` (đừng chỉ tin proxy).
+- Trang tương tác (Kho từ, Nạp từ, Ôn tập, Cài đặt) là Client Component gọi Supabase trực tiếp từ trình duyệt
+  qua `useSupabase()` + `lib/db/*`; RLS là lớp bảo vệ dữ liệu. Không cần Server Action cho CRUD thường.
+- Mọi Server Action / Route Handler đụng dữ liệu (và mọi thứ dùng API key AI) phải gọi `requireOwner()` (đừng chỉ tin proxy).
 - Magic link dùng **implicit flow** (không có SMTP riêng nên không sửa được email template; PKCE chỉ chạy trên
   đúng trình duyệt đã yêu cầu link): `sendMagicLink` dùng client `@supabase/supabase-js` với `flowType: "implicit"`,
   `app/auth/callback` đọc token trong `#hash` rồi `setSession()`. Đừng đổi sang `@supabase/ssr` client cho bước gửi link.
@@ -48,6 +56,13 @@
 - Chuẩn hoá chữ Hán bằng `lib/lang/zh.ts` trước khi lưu hoặc so trùng (từ Giai đoạn 2).
 - Trường riêng của tiếng Trung (Hán Việt, phồn thể, lượng từ…) nằm trong `words.extra` (JSONB); mọi bản ghi có `language`.
 - Viết test cho `lib/srs` và `lib/import`.
+- Supabase trả tối đa 1000 dòng/lần: lấy toàn bộ bằng `fetchAllRows`; danh sách `in (...)` chia lô 200.
+
+## Ôn tập (PLAN §4.2)
+- Ngày học bắt đầu lúc 04:00 giờ máy (`lib/srs/day.ts`). Mỗi từ tối đa 1 thẻ/ngày (bury siblings).
+- Thẻ `recognize` tạo khi nạp từ; `recall` được tạo (đến hạn ngày mai) sau lượt ôn `recognize` đầu tiên.
+- `review_logs.state` = trạng thái FSRS *trước* khi ôn (0 = New) → dùng để đếm số từ mới đã học hôm nay.
+- Loại thẻ đang bật: `ENABLED_CARD_TYPES` trong `lib/db/review.ts`.
 
 ## UI
 - Mobile-first. Mobile: thanh dưới 5 mục + Cài đặt ở góc trên phải. Desktop (`md+`): sidebar 6 mục.

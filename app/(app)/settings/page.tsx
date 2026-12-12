@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { signOut } from "@/lib/auth/actions";
 import { requireOwner } from "@/lib/auth/session";
+import { StudySettingsForm } from "./study-settings-form";
 
 export const metadata: Metadata = { title: "Cài đặt" };
 
@@ -31,7 +32,7 @@ export default function SettingsPage() {
             </form>
           </CardContent>
         </Card>
-        <ComingSoon phase={2}>Trình độ, số từ mới/ngày, retention, loại thẻ.</ComingSoon>
+        <StudySettingsForm />
         <ComingSoon phase={3}>Bảng định tuyến AI và thống kê chi phí.</ComingSoon>
       </div>
     </>

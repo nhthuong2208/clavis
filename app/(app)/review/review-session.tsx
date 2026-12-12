@@ -1,0 +1,387 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { CheckIcon, PartyPopperIcon, Undo2Icon, Volume2Icon, XIcon } from "lucide-react";
+import { toast } from "sonner";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useSupabase } from "@/hooks/use-supabase";
+import {
+  loadReviewSession,
+  revertReview,
+  saveReview,
+  type ReviewItem,
+  type SavedReview,
+} from "@/lib/db/review";
+import type { WordContext } from "@/lib/db/types";
+import { errorMessage } from "@/lib/errors";
+import { normalizeTerm } from "@/lib/lang/zh";
+import { loadStudySettings } from "@/lib/settings";
+import { speak } from "@/lib/speech";
+import { requeue } from "@/lib/srs/queue";
+import { GRADES, Rating, Scheduler, State, type Grade, type IntervalPreview } from "@/lib/srs/scheduler";
+import { cn } from "@/lib/utils";
+
+type HistoryEntry = {
+  queueBefore: ReviewItem[];
+  doneBefore: number;
+  item: ReviewItem;
+  saved: Promise<SavedReview | null>;
+};
+
+const GRADE_UI: Record<Grade, { label: string; className: string }> = {
+  [Rating.Again]: { label: "Quên", className: "border-red-500/40 text-red-700 dark:text-red-300" },
+  [Rating.Hard]: { label: "Khó", className: "border-amber-500/40 text-amber-700 dark:text-amber-300" },
+  [Rating.Good]: { label: "Nhớ", className: "border-emerald-500/40 text-emerald-700 dark:text-emerald-300" },
+  [Rating.Easy]: { label: "Dễ", className: "border-sky-500/40 text-sky-700 dark:text-sky-300" },
+};
+
+export function ReviewSession() {
+  const sb = useSupabase();
+  const [scheduler, setScheduler] = useState<Scheduler | null>(null);
+  const [queue, setQueue] = useState<ReviewItem[] | null>(null);
+  const [contexts, setContexts] = useState<Map<string, WordContext[]>>(new Map());
+  const [done, setDone] = useState(0);
+  const [doneBefore, setDoneBefore] = useState(0);
+  const [flipped, setFlipped] = useState(false);
+  const [answer, setAnswer] = useState("");
+  const [showHint, setShowHint] = useState(false);
+  const [previews, setPreviews] = useState<IntervalPreview[]>([]);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [busy, setBusy] = useState(false);
+  const shownAt = useRef(0);
+  /** Serialises DB writes so an undo never races the save it reverts. */
+  const writes = useRef<Promise<unknown>>(Promise.resolve());
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const settings = await loadStudySettings(sb);
+        const [sched, data] = await Promise.all([
+          Scheduler.create(settings.retention),
+          loadReviewSession(sb, settings),
+        ]);
+        if (cancelled) return;
+        setScheduler(sched);
+        setContexts(data.contexts);
+        setDoneBefore(data.reviewsDoneToday);
+        setQueue(data.queue);
+      } catch (e) {
+        toast.error(`Không tải được thẻ: ${errorMessage(e)}`);
+        if (!cancelled) setQueue([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [sb]);
+
+  const current = queue?.[0] ?? null;
+
+  // Reset per-card UI whenever a new card comes up.
+  useEffect(() => {
+    shownAt.current = performance.now();
+  }, [current?.id, done]);
+
+  const flip = useCallback(() => {
+    if (!current || !scheduler || flipped) return;
+    setPreviews(scheduler.preview(current.fsrs, new Date()));
+    setFlipped(true);
+    if (current.card_type === "recall") speak(current.words.term);
+  }, [current, scheduler, flipped]);
+
+  const rate = useCallback(
+    (grade: Grade) => {
+      if (!current || !scheduler || !queue || !flipped) return;
+      const now = new Date();
+      const outcome = scheduler.review(current.fsrs, grade, now);
+      const updated: ReviewItem = { ...current, fsrs: outcome.card, due: outcome.due.toISOString() };
+      const nextQueue = requeue(queue.slice(1), updated, grade, outcome.due, now);
+      const durationMs = Math.min(performance.now() - shownAt.current, 10 * 60_000);
+
+      const saved = (writes.current = writes.current.then(() =>
+        saveReview(sb, scheduler, { item: current, grade, outcome, durationMs, now }).catch((e) => {
+          toast.error(`Không lưu được lượt ôn: ${errorMessage(e)}`);
+          return null;
+        }),
+      )) as Promise<SavedReview | null>;
+
+      setHistory((h) => [...h.slice(-49), { queueBefore: queue, doneBefore: done, item: current, saved }]);
+      setQueue(nextQueue);
+      setDone((d) => d + 1);
+      setFlipped(false);
+      setAnswer("");
+      setShowHint(false);
+    },
+    [current, scheduler, queue, flipped, done, sb],
+  );
+
+  const undo = useCallback(async () => {
+    const last = history.at(-1);
+    if (!last || busy) return;
+    setBusy(true);
+    setHistory((h) => h.slice(0, -1));
+    setQueue(last.queueBefore);
+    setDone(last.doneBefore);
+    setFlipped(false);
+    setAnswer("");
+    setShowHint(false);
+    try {
+      const saved = await last.saved;
+      if (saved) {
+        const revert = revertReview(sb, {
+          cardId: last.item.id,
+          prevFsrs: last.item.fsrs,
+          prevDue: last.item.due,
+          saved,
+        });
+        writes.current = revert.catch(() => undefined);
+        await revert;
+      }
+    } catch (e) {
+      toast.error(`Hoàn tác thất bại: ${errorMessage(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  }, [history, busy, sb]);
+
+  // Keyboard: Space/Enter flip · 1–4 rate · Z undo.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+      if (typing) {
+        if (e.key === "Enter" && !flipped) {
+          e.preventDefault();
+          flip();
+        }
+        return;
+      }
+      if ((e.key === " " || e.key === "Enter") && !flipped) {
+        e.preventDefault();
+        flip();
+      } else if (flipped && ["1", "2", "3", "4"].includes(e.key)) {
+        e.preventDefault();
+        rate(Number(e.key) as Grade);
+      } else if (e.key === "z" || e.key === "Z") {
+        e.preventDefault();
+        void undo();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [flip, rate, undo, flipped]);
+
+  if (queue === null) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-6 w-40" />
+        <Skeleton className="h-72 w-full rounded-2xl" />
+      </div>
+    );
+  }
+
+  if (!current) {
+    return (
+      <div className="space-y-4 rounded-2xl border p-8 text-center">
+        <PartyPopperIcon className="text-primary mx-auto size-10" />
+        {done > 0 ? (
+          <p className="text-lg font-semibold">Xong phần hôm nay! Bạn đã ôn {done} thẻ.</p>
+        ) : (
+          <p className="text-lg font-semibold">Không còn thẻ nào cần ôn hôm nay.</p>
+        )}
+        <p className="text-muted-foreground text-sm">
+          Hôm nay: {doneBefore + done} lượt ôn. Muốn học thêm từ mới? Nạp thêm từ hoặc tăng số từ mới/ngày trong Cài
+          đặt.
+        </p>
+        <div className="flex flex-col justify-center gap-2 sm:flex-row">
+          {history.length > 0 && (
+            <Button variant="outline" onClick={undo} disabled={busy}>
+              <Undo2Icon /> Hoàn tác
+            </Button>
+          )}
+          <Link href="/import" className={buttonVariants({ variant: "outline" })}>
+            Nạp từ
+          </Link>
+          <Link href="/" className={buttonVariants()}>
+            Về trang Hôm nay
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const newCount = queue.filter((q) => q.fsrs.state === State.New && q.card_type === "recognize").length;
+  const word = current.words;
+  const ctx = contexts.get(word.id) ?? [];
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-2 text-sm">
+        <p className="text-muted-foreground">
+          Còn <strong className="text-foreground">{queue.length}</strong> thẻ
+          {newCount > 0 && <> · {newCount} từ mới</>} · đã ôn {done}
+        </p>
+        <Button variant="ghost" size="sm" onClick={undo} disabled={history.length === 0 || busy} title="Hoàn tác (Z)">
+          <Undo2Icon /> Hoàn tác
+        </Button>
+      </div>
+
+      <div className="bg-card flex min-h-80 flex-col rounded-2xl border p-5 shadow-sm md:p-8">
+        <p className="text-muted-foreground mb-4 text-xs font-medium tracking-wide uppercase">
+          {current.card_type === "recognize" ? "Nhận diện" : "Nhớ lại"}
+          {current.fsrs.state === State.New && current.card_type === "recognize" && " · Từ mới"}
+        </p>
+
+        {current.card_type === "recognize" ? (
+          <div className="flex flex-1 flex-col items-center gap-6">
+            <TermDisplay term={word.term} />
+            {flipped && <WordBack item={current} contexts={ctx} />}
+          </div>
+        ) : (
+          <div className="flex flex-1 flex-col items-center gap-6">
+            <div className="space-y-3 text-center">
+              <p className="text-2xl font-semibold">{word.meaning_vi || "(chưa có nghĩa)"}</p>
+              {word.extra?.han_viet && (
+                <div>
+                  {showHint || flipped ? (
+                    <p className="text-muted-foreground text-sm">Hán Việt: {String(word.extra.han_viet)}</p>
+                  ) : (
+                    <Button variant="ghost" size="sm" onClick={() => setShowHint(true)}>
+                      Gợi ý Hán Việt
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+            {!flipped ? (
+              <Input
+                value={answer}
+                onChange={(e) => setAnswer(e.target.value)}
+                placeholder="Gõ chữ Hán (không bắt buộc), Enter để lật"
+                lang="zh"
+                className="font-han max-w-xs text-center text-lg md:text-lg"
+                autoComplete="off"
+              />
+            ) : (
+              <>
+                {answer.trim() && <AnswerCheck answer={answer} term={word.term} />}
+                <TermDisplay term={word.term} />
+                <WordBack item={current} contexts={ctx} hideTerm />
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      {!flipped ? (
+        <Button onClick={flip} className="h-12 w-full text-base md:h-11">
+          Lật thẻ <kbd className="text-primary-foreground/70 ml-2 hidden text-xs md:inline">Space</kbd>
+        </Button>
+      ) : (
+        <div className="grid grid-cols-4 gap-2">
+          {GRADES.map((g) => (
+            <Button
+              key={g}
+              variant="outline"
+              onClick={() => rate(g)}
+              className={cn("flex h-14 flex-col gap-0 md:h-14", GRADE_UI[g].className)}
+            >
+              <span className="text-sm font-semibold">{GRADE_UI[g].label}</span>
+              <span className="text-muted-foreground text-xs font-normal">
+                {previews.find((p) => p.grade === g)?.label}
+                <span className="ml-1 hidden md:inline">· {g}</span>
+              </span>
+            </Button>
+          ))}
+        </div>
+      )}
+      <p className="text-muted-foreground hidden text-center text-xs md:block">
+        Phím tắt: Space lật thẻ · 1–4 chấm điểm · Z hoàn tác
+      </p>
+    </div>
+  );
+}
+
+function TermDisplay({ term }: { term: string }) {
+  return (
+    <div className="flex items-center gap-1">
+      <p lang="zh" className="font-han text-6xl leading-tight md:text-7xl">
+        {term}
+      </p>
+      <Button variant="ghost" size="icon" aria-label="Phát âm" onClick={() => speak(term)}>
+        <Volume2Icon className="size-5" />
+      </Button>
+    </div>
+  );
+}
+
+function AnswerCheck({ answer, term }: { answer: string; term: string }) {
+  const correct = normalizeTerm(answer) === term;
+  return (
+    <p
+      className={cn(
+        "flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-medium",
+        correct ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-red-500/10 text-red-700 dark:text-red-300",
+      )}
+    >
+      {correct ? <CheckIcon className="size-4" /> : <XIcon className="size-4" />}
+      {correct ? "Chính xác" : <>Bạn gõ: <span lang="zh" className="font-han">{answer.trim()}</span></>}
+    </p>
+  );
+}
+
+function WordBack({ item, contexts, hideTerm }: { item: ReviewItem; contexts: WordContext[]; hideTerm?: boolean }) {
+  const word = item.words;
+  const chunks = contexts.filter((c) => c.kind === "chunk");
+  const examples = contexts.filter((c) => c.kind === "example");
+  return (
+    <div className="w-full space-y-4 border-t pt-5 text-center">
+      <div className="space-y-1">
+        <p className="text-primary text-xl">{word.reading}</p>
+        {word.extra?.han_viet && !hideTerm && (
+          <p className="text-muted-foreground text-sm uppercase">{String(word.extra.han_viet)}</p>
+        )}
+        {!hideTerm && <p className="text-lg">{word.meaning_vi}</p>}
+        {word.pos && <p className="text-muted-foreground text-xs">{word.pos}</p>}
+      </div>
+      {chunks.length > 0 && (
+        <ul className="flex flex-wrap justify-center gap-2">
+          {chunks.map((c) => (
+            <li key={c.id}>
+              <button
+                type="button"
+                onClick={() => speak(c.text)}
+                className="bg-muted hover:bg-muted/70 rounded-lg px-3 py-1.5 text-left"
+              >
+                <span lang="zh" className="font-han block">
+                  {c.text}
+                </span>
+                {c.translation_vi && <span className="text-muted-foreground block text-xs">{c.translation_vi}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {examples.length > 0 && (
+        <ul className="space-y-2 text-left">
+          {examples.map((c) => (
+            <li key={c.id}>
+              <button type="button" onClick={() => speak(c.text)} className="w-full text-left">
+                <span lang="zh" className="font-han block text-base">
+                  {c.text}
+                </span>
+                {c.reading && <span className="text-muted-foreground block text-xs">{c.reading}</span>}
+                {c.translation_vi && <span className="block text-sm">{c.translation_vi}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {word.note && <p className="text-muted-foreground bg-muted/50 rounded-lg p-2 text-sm">💡 {word.note}</p>}
+    </div>
+  );
+}

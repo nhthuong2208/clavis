@@ -17,7 +17,9 @@ Lệnh khác: `pnpm lint` · `pnpm typecheck` · `pnpm test` · `pnpm build`.
 
 1. Tạo project tại supabase.com. Vào **Project Settings → API**, chép `URL` và `anon`/publishable key vào
    `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Đặt `APP_OWNER_EMAIL` là email của bạn.
-2. **Chạy migration**: mở **SQL Editor**, dán toàn bộ `supabase/migrations/20261212000000_init.sql`, bấm Run.
+2. **Chạy migration**: mở **SQL Editor**, lần lượt dán và Run từng file trong `supabase/migrations/`
+   theo thứ tự tên (`20261212000000_init.sql`, `20261213000000_review_logs_state.sql`, …). Khi có giai đoạn mới
+   thêm file migration, chỉ cần chạy các file mới.
    (Hoặc dùng Supabase CLI: `supabase link --project-ref <ref>` rồi `supabase db push`.)
 3. **Khai báo chủ sở hữu** cho RLS (cùng email với `APP_OWNER_EMAIL`), trong SQL Editor:
    ```sql
