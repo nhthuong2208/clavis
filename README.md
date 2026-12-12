@@ -1,0 +1,43 @@
+# CLAVIS
+
+**C**ontextual **L**earning **A**nd **V**ocabulary **I**n **S**paced repetition — web app học từ vựng tiếng Trung (dùng cá nhân).
+*Unlock your words in context.* Xem đặc tả và lộ trình trong [PLAN.md](PLAN.md).
+
+## Chạy trên máy
+
+```bash
+pnpm install
+cp .env.example .env.local   # rồi điền giá trị
+pnpm dev                     # http://localhost:3000
+```
+
+Lệnh khác: `pnpm lint` · `pnpm typecheck` · `pnpm test` · `pnpm build`.
+
+## Cài đặt Supabase (một lần)
+
+1. Tạo project tại supabase.com. Vào **Project Settings → API**, chép `URL` và `anon`/publishable key vào
+   `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Đặt `APP_OWNER_EMAIL` là email của bạn.
+2. **Chạy migration**: mở **SQL Editor**, dán toàn bộ `supabase/migrations/20261212000000_init.sql`, bấm Run.
+   (Hoặc dùng Supabase CLI: `supabase link --project-ref <ref>` rồi `supabase db push`.)
+3. **Khai báo chủ sở hữu** cho RLS (cùng email với `APP_OWNER_EMAIL`), trong SQL Editor:
+   ```sql
+   insert into private.app_owner (email) values (lower('ban@example.com'));
+   ```
+4. **Authentication → URL Configuration**
+   - *Site URL*: URL Vercel của bạn (ví dụ `https://clavis-xxx.vercel.app`).
+   - *Redirect URLs*: thêm `http://localhost:3000/**` và `https://<url-vercel>/**`.
+5. **Không cần sửa Email Templates / SMTP.** App gửi magic link theo *implicit flow*: link trong email mặc định
+   của Supabase đưa về `/auth/callback#access_token=…`, trang này lưu phiên vào cookie. Nhờ vậy có thể yêu cầu
+   link trên máy tính rồi mở email trên điện thoại (và ngược lại).
+6. (Khuyến nghị) Sau lần đăng nhập đầu tiên, vào **Authentication → Sign In / Providers** tắt
+   *Allow new users to sign up*. Tài khoản của bạn vẫn đăng nhập bình thường.
+
+Gói miễn phí của Supabase giới hạn số email gửi mỗi giờ; nếu không nhận được email, đợi vài phút
+hoặc cấu hình SMTP riêng.
+
+## Deploy lên Vercel
+
+1. Đẩy repo lên GitHub, rồi **Import Project** trên vercel.com (framework tự nhận Next.js, dùng pnpm).
+2. Thêm biến môi trường: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `APP_OWNER_EMAIL`
+   (các key AI để sau, từ Giai đoạn 3).
+3. Deploy, rồi cập nhật *Site URL* / *Redirect URLs* ở bước 4 phía trên bằng URL thật.
