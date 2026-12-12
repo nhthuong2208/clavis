@@ -457,3 +457,32 @@ Output: { "title": "", "lines": [ { "who": "A", "zh": "", "py": "", "vi": "" } ]
 2. API key của **ít nhất một provider AI** (ví dụ Anthropic), có nạp sẵn một ít credit.
 3. Vài mẫu dữ liệu thật để test: 2–3 ảnh chụp vở, 1 file slide PDF, 1 file bài tập PDF.
 4. (Tuỳ chọn) Nếu đang có từ trong Anki/Excel: xuất ra CSV/TXT để nạp ở giai đoạn 2.
+
+---
+
+## 9. Bổ sung (cập nhật 13/12/2026): giới hạn gói Free của Supabase
+ 
+> Các mục dưới đây **chỉ thêm mới**, không thay đổi những gì đã làm ở các giai đoạn trước. Không cần sửa schema ở mục 3.
+ 
+**Bối cảnh:** gói Free của Supabase có 500 MB database (đủ cho khoảng 25.000–50.000 từ), 1 GB lưu file, **tự tạm dừng project nếu một tuần không có hoạt động**, và **không có backup tự động**.
+ 
+### 9.1 Giữ project không bị tạm dừng (làm ở bất kỳ giai đoạn nào sau Giai đoạn 1)
+- Tạo route `/api/cron/keepalive`: chạy một truy vấn nhẹ (ví dụ `select count(*) from words`).
+- Bảo vệ route bằng header `Authorization: Bearer ${CRON_SECRET}` (thêm `CRON_SECRET` vào `.env.local` và vào biến môi trường trên Vercel).
+- Khai báo Vercel Cron trong `vercel.json`, chạy 3 ngày một lần.
+ 
+### 9.2 Backup tự động hằng tuần (Giai đoạn 6, hoặc sớm hơn nếu muốn)
+- Route `/api/cron/backup`, chạy hằng tuần bằng Vercel Cron và dùng chung `CRON_SECRET`.
+- Xuất toàn bộ `words`, `contexts`, `cards`, `review_logs`, `notes`, `settings` ra một file JSON nén (`.json.gz`), lưu vào bucket Storage `backups/`.
+- Chỉ giữ 8 bản gần nhất; bản cũ hơn tự xoá để không tốn dung lượng.
+- Trang Cài đặt có thêm: danh sách các bản backup, nút tải về, nút "Backup ngay".
+- Gợi ý: định kỳ tải một bản về máy hoặc Google Drive, phòng khi mất cả project.
+ 
+### 9.3 Tiết kiệm dung lượng lưu file (Giai đoạn 4)
+- Thêm cài đặt `keep_source_files`: *Lưu ảnh đã nén* (mặc định) / *Không lưu file gốc sau khi nạp*.
+- PDF: **không lưu file PDF gốc**, chỉ lưu ảnh nén của những trang đã xử lý (nếu bật lưu).
+- Ảnh luôn được nén trước khi upload (cạnh dài ≤ 1600px, JPEG 0.8).
+- Trang Cài đặt hiển thị dung lượng đã dùng: database (MB / 500) và Storage (MB / 1024), kèm cảnh báo khi vượt 80%.
+ 
+**Prompt mẫu cho Claude Code:**
+> PLAN.md vừa được bổ sung mục 9. Hãy làm mục 9.1 ngay. Ghi nhớ 9.2 cho Giai đoạn 6 và 9.3 cho Giai đoạn 4. Không thay đổi phần đã làm.

@@ -32,6 +32,9 @@
 - `lib/db/*` — truy vấn Supabase (nhận `SupabaseClient` làm tham số). `lib/settings.ts` — cài đặt học (bảng `settings`, key `study`, zod).
 - `lib/srs/*` — `scheduler.ts` (bọc ts-fsrs), `queue.ts` (xây hàng đợi, bury siblings, chèn từ mới, requeue), `status.ts`, `day.ts`.
 - `lib/import/parse-text.ts` — tách dòng/CSV/TSV/Anki thành `{term, reading?, meaning?}`.
+- `app/api/cron/*` — Vercel Cron (`vercel.json`); xác thực bằng `isAuthorizedCron` (`lib/cron/auth.ts`,
+  header `Authorization: Bearer ${CRON_SECRET}`), không qua session nên được miễn trong `proxy.ts`.
+  Truy vấn dùng `createServiceClient()` (`lib/supabase/admin.ts`, server-only).
 - `supabase/migrations/*.sql` — schema. Mọi thay đổi DB là một migration mới (không sửa migration đã chạy).
 
 ## Bảo mật & đăng nhập
@@ -47,6 +50,16 @@
   `app/auth/callback` đọc token trong `#hash` rồi `setSession()`. Đừng đổi sang `@supabase/ssr` client cho bước gửi link.
 - Dùng `supabase.auth.getClaims()` (không dùng `getSession()` ở server).
 - `SUPABASE_SERVICE_ROLE_KEY` và API key AI chỉ dùng ở server (`import "server-only"`); không bao giờ gửi xuống client.
+
+## Giới hạn gói Free của Supabase (PLAN §9)
+- §9.1 keepalive: **đã làm** (`/api/cron/keepalive`, 3 ngày một lần).
+- §9.2 backup hằng tuần — **làm ở Giai đoạn 6**: `/api/cron/backup` (dùng chung `CRON_SECRET`) xuất
+  `words, contexts, cards, review_logs, notes, settings` ra `.json.gz` vào bucket `backups/`, giữ 8 bản mới nhất;
+  Cài đặt có danh sách backup, nút tải về, nút "Backup ngay".
+- §9.3 tiết kiệm Storage — **làm ở Giai đoạn 4**: cài đặt `keep_source_files` (mặc định lưu ảnh đã nén / không lưu
+  file gốc); không lưu PDF gốc, chỉ ảnh nén các trang đã xử lý; luôn nén ảnh trước khi upload (cạnh dài ≤ 1600px,
+  JPEG 0.8); Cài đặt hiển thị dung lượng database (MB/500) và Storage (MB/1024), cảnh báo khi > 80%.
+- Không cần sửa schema mục 3 cho các phần trên.
 
 ## AI (từ Giai đoạn 3)
 - Mọi lời gọi AI đi qua `lib/ai/router.ts`; không gọi SDK provider trực tiếp ở nơi khác.

@@ -43,3 +43,15 @@ hoặc cấu hình SMTP riêng.
 2. Thêm biến môi trường: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `APP_OWNER_EMAIL`
    (các key AI để sau, từ Giai đoạn 3).
 3. Deploy, rồi cập nhật *Site URL* / *Redirect URLs* ở bước 4 phía trên bằng URL thật.
+
+## Giữ project Supabase không bị tạm dừng (PLAN §9.1)
+
+Gói Free của Supabase tự tạm dừng project nếu một tuần không có hoạt động. Vercel Cron gọi
+`/api/cron/keepalive` 3 ngày một lần (khai báo trong `vercel.json`) để chạy `select count(*) from words`.
+
+1. Trên Vercel → *Settings → Environment Variables*, thêm (đều **không** có tiền tố `NEXT_PUBLIC_`):
+   - `CRON_SECRET`: tạo bằng `openssl rand -hex 32`. Vercel tự gửi `Authorization: Bearer <CRON_SECRET>` khi gọi cron.
+   - `SUPABASE_SERVICE_ROLE_KEY`: Supabase → *Project Settings → API* → `service_role` (hoặc secret key `sb_secret_...`).
+     Bắt buộc, vì cron không có phiên đăng nhập và anon key không có quyền đọc bảng.
+3. Deploy lại. Kiểm tra ở *Settings → Cron Jobs* (có nút *Run* để chạy thử), hoặc:
+   `curl -H "Authorization: Bearer <CRON_SECRET>" https://<app>.vercel.app/api/cron/keepalive`

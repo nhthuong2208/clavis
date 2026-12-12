@@ -3,7 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isOwnerEmail } from "@/lib/auth/owner";
 import { getSupabaseEnv } from "./env";
 
-const PUBLIC_PATHS = ["/login", "/auth"];
+// /api/cron authenticates itself with CRON_SECRET (no user session).
+const PUBLIC_PATHS = ["/login", "/auth", "/api/cron"];
 
 function isPublicPath(pathname: string) {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
