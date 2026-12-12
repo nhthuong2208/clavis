@@ -23,5 +23,6 @@ export async function GET(request: Request) {
     return Response.json({ ok: false, error: "query_failed" }, { status: 500 });
   }
 
+  console.info(`keepalive ok: ${count} words`);
   return Response.json({ ok: true, at: new Date().toISOString(), words: count });
 }
