@@ -61,7 +61,7 @@ export async function enrichWords(sb: SupabaseClient, wordIds: string[]) {
     if (insError) throw insError;
   }
 
-  const scheduler = await Scheduler.create(settings.retention);
+  const scheduler = await Scheduler.create(settings.retention, settings.fsrsWeights);
   await unlockContextCards(sb, scheduler, enriched, enabledContextCardTypes(settings));
 
   return { enriched, missing, model: `${route.provider}/${route.model}` };

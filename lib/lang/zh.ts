@@ -76,3 +76,21 @@ export function stripDiacritics(text: string) {
 export function searchKey(text: string) {
   return stripDiacritics(text.toLowerCase()).replace(/\s+/g, " ").trim();
 }
+
+/** Chinese (Simplified) language pack — see lib/lang/types.ts. */
+export const zhPack = {
+  code: "zh",
+  name: "Tiếng Trung",
+  htmlLang: "zh",
+  speechLang: "zh-CN",
+  readingName: "pinyin",
+  hasScript: hasHan,
+  normalizeTerm,
+  toReading: toPinyin,
+  plainReading: plainPinyin,
+  extraFields: [
+    { key: "han_viet", label: "Hán Việt" },
+    { key: "traditional", label: "Phồn thể" },
+    { key: "measure_word", label: "Lượng từ" },
+  ],
+} satisfies import("./types").LanguagePack;

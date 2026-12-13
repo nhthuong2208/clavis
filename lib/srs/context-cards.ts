@@ -1,7 +1,10 @@
 import { toSimplified } from "@/lib/lang/zh";
 
-/** Card types built from a word's contexts (PLAN §4.2, cards 3–4). */
-export const CONTEXT_CARD_TYPES = ["cloze", "chunk"] as const;
+/**
+ * Card types unlocked after the first `recall` review (PLAN §4.2, cards 3–5):
+ * cloze / chunk need a usable context; listen needs nothing but the term.
+ */
+export const CONTEXT_CARD_TYPES = ["cloze", "chunk", "listen"] as const;
 export type ContextCardType = (typeof CONTEXT_CARD_TYPES)[number];
 
 type Ctx = { kind: string; text: string; translation_vi: string | null };
@@ -20,6 +23,7 @@ export function qualifyingContextTypes(term: string, contexts: Ctx[]): ContextCa
   const types: ContextCardType[] = [];
   if (clozeExamples(term, contexts).length > 0) types.push("cloze");
   if (usableChunks(contexts).length > 0) types.push("chunk");
+  types.push("listen");
   return types;
 }
 

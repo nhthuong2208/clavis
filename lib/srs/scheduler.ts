@@ -52,9 +52,19 @@ export type IntervalPreview = { grade: Grade; due: Date; label: string };
 export class Scheduler {
   private constructor(private readonly fsrs: Awaited<ReturnType<typeof DefaultScheduler>>) {}
 
-  static async create(desiredRetention = DEFAULT_RETENTION) {
-    const fsrs = await DefaultScheduler({ desiredRetention, enableFuzz: true });
-    return new Scheduler(fsrs);
+  /**
+   * @param weights FSRS-7 parameters optimised from the learner's history (Settings);
+   *   null/invalid → ts-fsrs defaults.
+   */
+  static async create(desiredRetention = DEFAULT_RETENTION, weights?: readonly number[] | null) {
+    if (weights && weights.length > 0) {
+      try {
+        return new Scheduler(await DefaultScheduler({ desiredRetention, enableFuzz: true, weights }));
+      } catch {
+        // Fall through to defaults if the stored weights are rejected (e.g. after a model change).
+      }
+    }
+    return new Scheduler(await DefaultScheduler({ desiredRetention, enableFuzz: true }));
   }
 
   newCard(now: Date): StoredFsrsCard {

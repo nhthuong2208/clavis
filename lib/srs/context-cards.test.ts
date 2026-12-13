@@ -6,8 +6,8 @@ const ch = (text: string, vi: string | null = "nghĩa") => ({ kind: "chunk", tex
 
 describe("context cards", () => {
   it("needs an example containing the term for cloze, a translated chunk for chunk", () => {
-    expect(qualifyingContextTypes("注意", [ex("过马路要注意安全。"), ch("引起注意")])).toEqual(["cloze", "chunk"]);
-    expect(qualifyingContextTypes("注意", [ex("他很小心。"), ch("引起注意", null)])).toEqual([]);
+    expect(qualifyingContextTypes("注意", [ex("过马路要注意安全。"), ch("引起注意")])).toEqual(["cloze", "chunk", "listen"]);
+    expect(qualifyingContextTypes("注意", [ex("他很小心。"), ch("引起注意", null)])).toEqual(["listen"]);
     expect(clozeExamples("注意", [ex("注意！"), ex("小心")])).toHaveLength(1);
     expect(usableChunks([ch("引起注意", "  ")])).toHaveLength(0);
   });

@@ -21,15 +21,26 @@ import { normalizeTerm } from "@/lib/lang/zh";
 import { loadStudySettings, type StudySettings } from "@/lib/settings";
 import { speak } from "@/lib/speech";
 import { clozeExamples, pickContext, sameHan, splitOnTerm, usableChunks } from "@/lib/srs/context-cards";
+import {
+  enqueueReview,
+  isNetworkError,
+  loadSnapshot,
+  markSnapshotReviewed,
+  removeQueuedReview,
+  saveSnapshot,
+} from "@/lib/offline/review-store";
 import { requeue } from "@/lib/srs/queue";
 import { GRADES, Rating, Scheduler, State, type Grade, type IntervalPreview } from "@/lib/srs/scheduler";
 import { cn } from "@/lib/utils";
+
+/** Saved on the server, or queued offline (IndexedDB) to sync later. */
+type SaveResult = SavedReview | { queuedId: string } | null;
 
 type HistoryEntry = {
   queueBefore: ReviewItem[];
   doneBefore: number;
   item: ReviewItem;
-  saved: Promise<SavedReview | null>;
+  saved: Promise<SaveResult>;
 };
 
 const CARD_LABEL: Record<CardType, string> = {
@@ -61,6 +72,8 @@ export function ReviewSession() {
   const [previews, setPreviews] = useState<IntervalPreview[]>([]);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [busy, setBusy] = useState(false);
+  /** Set when the session comes from the offline snapshot. */
+  const [offlineSince, setOfflineSince] = useState<string | null>(null);
   const shownAt = useRef(0);
   /** Serialises DB writes so an undo never races the save it reverts. */
   const writes = useRef<Promise<unknown>>(Promise.resolve());
@@ -71,7 +84,7 @@ export function ReviewSession() {
       try {
         const settings = await loadStudySettings(sb);
         const [sched, data] = await Promise.all([
-          Scheduler.create(settings.retention),
+          Scheduler.create(settings.retention, settings.fsrsWeights),
           loadReviewSession(sb, settings),
         ]);
         if (cancelled) return;
@@ -80,9 +93,22 @@ export function ReviewSession() {
         setContexts(data.contexts);
         setDoneBefore(data.reviewsDoneToday);
         setQueue(data.queue);
+        void saveSnapshot(settings, data);
       } catch (e) {
+        // Offline (or Supabase unreachable): fall back to the last snapshot.
+        const snap = isNetworkError(e) ? await loadSnapshot() : null;
+        if (cancelled) return;
+        if (snap) {
+          setSettings(snap.settings);
+          setScheduler(await Scheduler.create(snap.settings.retention, snap.settings.fsrsWeights));
+          setContexts(snap.contexts);
+          setDoneBefore(snap.reviewsDoneToday);
+          setQueue(snap.queue);
+          setOfflineSince(snap.savedAt);
+          return;
+        }
         toast.error(`Không tải được thẻ: ${errorMessage(e)}`);
-        if (!cancelled) setQueue([]);
+        setQueue([]);
       }
     })();
     return () => {
@@ -92,10 +118,14 @@ export function ReviewSession() {
 
   const current = queue?.[0] ?? null;
 
-  // Reset per-card UI whenever a new card comes up.
+  // Reset per-card UI whenever a new card comes up; speak where the card needs it.
+  const currentType = current?.card_type;
+  const currentTerm = current?.words.term;
   useEffect(() => {
     shownAt.current = performance.now();
-  }, [current?.id, done]);
+    if (!currentTerm) return;
+    if (currentType === "listen" || (currentType === "recognize" && settings?.autoSpeak)) speak(currentTerm);
+  }, [current?.id, done, currentType, currentTerm, settings?.autoSpeak]);
 
   const flip = useCallback(() => {
     if (!current || !scheduler || flipped) return;
@@ -119,12 +149,31 @@ export function ReviewSession() {
       const nextQueue = requeue(queue.slice(1), updated, grade, outcome.due, now);
       const durationMs = Math.min(performance.now() - shownAt.current, 10 * 60_000);
 
-      const saved = (writes.current = writes.current.then(() =>
-        saveReview(sb, scheduler, { item: current, grade, outcome, durationMs, now, settings }).catch((e) => {
+      const queueOffline = async (): Promise<SaveResult> => {
+        const queuedId = `${current.id}:${now.getTime()}`;
+        await enqueueReview({
+          id: queuedId,
+          item: current,
+          grade,
+          outcome: { ...outcome, due: outcome.due.toISOString() },
+          durationMs,
+          now: now.toISOString(),
+          settings,
+        });
+        return { queuedId };
+      };
+      const saved = (writes.current = writes.current.then(async (): Promise<SaveResult> => {
+        if (typeof navigator !== "undefined" && navigator.onLine === false) return queueOffline();
+        try {
+          const result = await saveReview(sb, scheduler, { item: current, grade, outcome, durationMs, now, settings });
+          void markSnapshotReviewed(current.id);
+          return result;
+        } catch (e) {
+          if (isNetworkError(e)) return queueOffline();
           toast.error(`Không lưu được lượt ôn: ${errorMessage(e)}`);
           return null;
-        }),
-      )) as Promise<SavedReview | null>;
+        }
+      })) as Promise<SaveResult>;
 
       setHistory((h) => [...h.slice(-49), { queueBefore: queue, doneBefore: done, item: current, saved }]);
       setQueue(nextQueue);
@@ -148,7 +197,9 @@ export function ReviewSession() {
     setShowHint(false);
     try {
       const saved = await last.saved;
-      if (saved) {
+      if (saved && "queuedId" in saved) {
+        await removeQueuedReview(saved.queuedId);
+      } else if (saved) {
         const revert = revertReview(sb, {
           cardId: last.item.id,
           prevFsrs: last.item.fsrs,
@@ -237,6 +288,13 @@ export function ReviewSession() {
 
   return (
     <div className="space-y-4">
+      {offlineSince && (
+        <p className="text-muted-foreground rounded-lg border border-dashed px-3 py-2 text-xs">
+          Đang ôn offline với dữ liệu tải lúc{" "}
+          {new Date(offlineSince).toLocaleString("vi-VN", { timeStyle: "short", dateStyle: "short" })}. Kết quả được lưu trên
+          máy và tự đồng bộ khi có mạng.
+        </p>
+      )}
       <div className="flex items-center justify-between gap-2 text-sm">
         <p className="text-muted-foreground">
           Còn <strong className="text-foreground">{queue.length}</strong> thẻ
@@ -268,6 +326,8 @@ export function ReviewSession() {
             answer={answer}
             onAnswerChange={setAnswer}
           />
+        ) : current.card_type === "listen" ? (
+          <ListenCard item={current} contexts={ctx} flipped={flipped} />
         ) : (
           <div className="flex flex-1 flex-col items-center gap-6">
             <div className="space-y-3 text-center">
@@ -502,6 +562,36 @@ function ChunkCard({
             </p>
             <p className="text-sm">{word.meaning_vi}</p>
           </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ListenCard({ item, contexts, flipped }: { item: ReviewItem; contexts: WordContext[]; flipped: boolean }) {
+  const word = item.words;
+  const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
+  return (
+    <div className="flex flex-1 flex-col items-center gap-6">
+      <div className="flex flex-col items-center gap-3 text-center">
+        <div className="flex gap-2">
+          <Button variant="outline" className="size-20 rounded-full" onClick={() => speak(word.term)} aria-label="Nghe lại">
+            <Volume2Icon className="size-8" />
+          </Button>
+          <Button variant="ghost" className="self-end" size="sm" onClick={() => speak(word.term, 0.6)}>
+            Chậm
+          </Button>
+        </div>
+        <p className="text-muted-foreground text-sm">
+          {canSpeak ? "Nghe và nhớ lại từ (chữ Hán, nghĩa), rồi lật thẻ." : `Trình duyệt không phát âm được — pinyin: ${word.reading ?? "?"}`}
+        </p>
+      </div>
+      {flipped && (
+        <>
+          <p lang="zh" className="font-han text-6xl leading-tight md:text-7xl">
+            {word.term}
+          </p>
+          <WordBack item={item} contexts={contexts} />
         </>
       )}
     </div>

@@ -181,7 +181,7 @@ export function ImportFlow() {
     setBusy(true);
     try {
       const settings = await loadStudySettings(sb);
-      const scheduler = await Scheduler.create(settings.retention);
+      const scheduler = await Scheduler.create(settings.retention, settings.fsrsWeights);
       const res = await importWords(sb, scheduler, {
         newWords: newRows.map((r) => ({
           term: r.term,

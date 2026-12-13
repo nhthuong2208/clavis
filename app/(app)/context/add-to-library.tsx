@@ -27,7 +27,7 @@ async function addWords(sb: SupabaseClient, items: LibraryItem[], enqueue: (ids:
   }
   if (byTerm.size === 0) return [];
   const settings = await loadStudySettings(sb);
-  const scheduler = await Scheduler.create(settings.retention);
+  const scheduler = await Scheduler.create(settings.retention, settings.fsrsWeights);
   const res = await importWords(sb, scheduler, {
     newWords: [...byTerm].map(([term, it]) => ({
       term,

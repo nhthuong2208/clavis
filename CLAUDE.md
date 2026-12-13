@@ -3,7 +3,7 @@
 @AGENTS.md
 
 - Tên app: CLAVIS (Contextual Learning And Vocabulary In Spaced repetition). Repo/package: `clavis`.
-- Đọc PLAN.md trước khi làm. Chỉ làm giai đoạn được yêu cầu. Đã xong: Giai đoạn 1 (khung, dữ liệu, đăng nhập), Giai đoạn 2 (kho từ, nhập tay/CSV, ôn FSRS), Giai đoạn 3 (AI Router, `enrich`, thẻ cloze/chunk), Giai đoạn 4 (nạp từ ảnh/PDF, `extract`), Giai đoạn 5 (trang Ngữ cảnh: `compare`, `drill`, `grade`, `dialog`).
+- Đọc PLAN.md trước khi làm. Chỉ làm giai đoạn được yêu cầu. Đã xong: Giai đoạn 1 (khung, dữ liệu, đăng nhập), Giai đoạn 2 (kho từ, nhập tay/CSV, ôn FSRS), Giai đoạn 3 (AI Router, `enrich`, thẻ cloze/chunk), Giai đoạn 4 (nạp từ ảnh/PDF, `extract`), Giai đoạn 5 (trang Ngữ cảnh: `compare`, `drill`, `grade`, `dialog`), Giai đoạn 6 (thống kê, PWA offline, backup/xuất nhập, thẻ listen, tối ưu FSRS, LanguagePack). Đã xong toàn bộ PLAN.
 - UI và nội dung hiển thị bằng tiếng Việt; code, tên biến, comment, commit bằng tiếng Anh.
 - Package manager: **pnpm**. Trước khi báo xong chạy: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
 
@@ -63,9 +63,12 @@
 
 ## Giới hạn gói Free của Supabase (PLAN §9)
 - §9.1 keepalive: **đã làm** (`/api/cron/keepalive`, 3 ngày một lần).
-- §9.2 backup hằng tuần — **làm ở Giai đoạn 6**: `/api/cron/backup` (dùng chung `CRON_SECRET`) xuất
-  `words, contexts, cards, review_logs, notes, settings` ra `.json.gz` vào bucket `backups/`, giữ 8 bản mới nhất;
-  Cài đặt có danh sách backup, nút tải về, nút "Backup ngay".
+- §9.2 backup: **đã làm**. `/api/cron/backup` (Chủ nhật 02:00 giờ VN, `CRON_SECRET`) và "Backup ngay" (server action)
+  đều gọi `runBackup` (`lib/backup/run.ts`, service role): `exportAll` → gzip → bucket `backups`
+  (`clavis-<ISO>.json.gz`), giữ 8 bản. Định dạng file chung với "Xuất JSON" (`lib/backup/format.ts`, `version` 1);
+  "Nhập JSON"/"Khôi phục" gộp dữ liệu bằng `planRestore` (`lib/backup/restore.ts`): từ trùng (language, term) và thẻ
+  trùng (word, type) được ánh xạ sang id hiện có, lịch sử ôn không nhân đôi. Bảng mới cần sao lưu → thêm vào
+  `BACKUP_TABLES` và `planRestore`.
 - §9.3 tiết kiệm Storage: **đã làm** (Giai đoạn 4). Cài đặt `keepSourceFiles` (`compressed` mặc định / `none`);
   PDF gốc không bao giờ được tải lên, chỉ lưu ảnh nén của các trang đã đọc bằng vision; ảnh lưu ở bucket `sources`
   dạng `<sourceId>/001.jpg`, `sources.file_path` = `<sourceId>/`. Dung lượng đọc qua RPC `storage_usage()`
@@ -100,6 +103,24 @@
 - Trường riêng của tiếng Trung (Hán Việt, phồn thể, lượng từ…) nằm trong `words.extra` (JSONB); mọi bản ghi có `language`.
 - Viết test cho `lib/srs` và `lib/import`.
 - Supabase trả tối đa 1000 dòng/lần: lấy toàn bộ bằng `fetchAllRows`; danh sách `in (...)` chia lô 200.
+
+## Giai đoạn 6
+- Trang Hôm nay: `loadDashboard` (`lib/db/stats.ts`) + hàm thuần `lib/stats/today.ts` (ngày học 04:00, chuỗi ngày,
+  14 ngày, dự báo 7 ngày, từ của ngày). Biểu đồ: `components/charts/bar-chart.tsx` (một dãy, một màu `bg-primary`,
+  tooltip khi hover/focus, bảng ẩn cho trình đọc màn hình).
+- PWA: `app/manifest.ts`, icon ở `public/icons` (vẽ từ `icon.svg`), `public/sw.js` (cache-first `/_next/static`,
+  network-first trang; không cache API/RSC), đăng ký trong `components/pwa/offline-sync.tsx` (chỉ production).
+  Offline: `lib/offline/review-store.ts` lưu snapshot phiên ôn + outbox lượt ôn trong IndexedDB; outbox được phát lại
+  bằng `saveReview` khi online. `sw.js`, `icons/` được miễn trong `proxy.ts`. Đổi `VERSION` trong `sw.js` khi đổi chiến lược cache.
+- FSRS: tham số tối ưu lưu ở `settings` key `fsrs` (không thuộc form Cài đặt: `saveFsrsParams`), `loadStudySettings`
+  gộp vào `fsrsWeights`; **mọi** `Scheduler.create(retention, fsrsWeights)` phải truyền tham số này.
+  Tối ưu: `POST /api/fsrs/optimize` dùng `@open-spaced-repetition/binding` (fsrs-rs, FSRS-7; `serverExternalPackages`),
+  dữ liệu từ `buildTrainingItems` (`lib/srs/optimize.ts`), cần ≥ 400 lượt ôn lặp lại.
+- Thẻ `listen` (tắt mặc định) mở cùng lúc với cloze/chunk; bật một loại thẻ trong Cài đặt sẽ `backfillContextCards`
+  (rải 7 ngày). `autoSpeak` đọc từ khi hiện thẻ Nhận diện.
+- Ngôn ngữ: interface `LanguagePack` (`lib/lang/types.ts`), `zhPack` trong `lib/lang/zh.ts`, registry
+  `getLanguagePack` (`lib/lang/index.ts`). Code hiện tại vẫn gọi trực tiếp hàm của `zh.ts`; khi thêm ngôn ngữ thứ hai,
+  chuyển các chỗ chuẩn hoá/pinyin/tìm kiếm sang `getLanguagePack(word.language)`.
 
 ## Ôn tập (PLAN §4.2)
 - Ngày học bắt đầu lúc 04:00 giờ máy (`lib/srs/day.ts`). Mỗi từ tối đa 1 thẻ/ngày (bury siblings).

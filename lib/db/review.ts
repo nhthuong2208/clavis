@@ -8,8 +8,8 @@ import type { Card, CardType, ReviewLogInsert, Word, WordContext } from "./types
 import { unlockContextCards } from "./cards";
 import { fetchAllRows, fetchContexts } from "./words";
 
-/** Card types that have a review UI (listen comes in Phase 6). Settings narrow this further. */
-export const ENABLED_CARD_TYPES: CardType[] = ["recognize", "recall", "cloze", "chunk"];
+/** Card types that have a review UI. Settings narrow this further. */
+export const ENABLED_CARD_TYPES: CardType[] = ["recognize", "recall", "cloze", "chunk", "listen"];
 
 export type ReviewItem = Card & { words: Word };
 

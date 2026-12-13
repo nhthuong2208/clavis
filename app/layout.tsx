@@ -24,6 +24,7 @@ export const metadata: Metadata = {
   description: "Contextual Learning And Vocabulary In Spaced repetition — Unlock your words in context.",
   applicationName: "CLAVIS",
   appleWebApp: { capable: true, title: "CLAVIS", statusBarStyle: "default" },
+  icons: { icon: "/icons/icon.svg", apple: "/icons/apple-touch-icon.png" },
 };
 
 export const viewport: Viewport = {

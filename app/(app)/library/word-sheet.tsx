@@ -148,7 +148,7 @@ function WordDetail({
         onDeleted();
       } else if (action === "reset") {
         const settings = await loadStudySettings(sb);
-        await resetWordProgress(sb, await Scheduler.create(settings.retention), word.id);
+        await resetWordProgress(sb, await Scheduler.create(settings.retention, settings.fsrsWeights), word.id);
         toast.success("Từ đã được đưa về trạng thái Mới.");
         await onChanged();
       }
@@ -349,7 +349,7 @@ function ContextsEditor({ wordId }: { wordId: string }) {
                 // A new example/chunk may unlock cloze/chunk cards (if recall was reviewed already).
                 void (async () => {
                   const settings = await loadStudySettings(sb);
-                  const scheduler = await Scheduler.create(settings.retention);
+                  const scheduler = await Scheduler.create(settings.retention, settings.fsrsWeights);
                   await unlockContextCards(sb, scheduler, [wordId], enabledContextCardTypes(settings));
                 })().catch(() => undefined);
               } catch (e) {

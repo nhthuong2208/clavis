@@ -56,3 +56,16 @@ Gói Free của Supabase tự tạm dừng project nếu một tuần không có
      Bắt buộc, vì cron không có phiên đăng nhập và anon key không có quyền đọc bảng.
 3. Deploy lại. Kiểm tra ở *Settings → Cron Jobs* (có nút *Run* để chạy thử), hoặc:
    `curl -H "Authorization: Bearer <CRON_SECRET>" https://<app>.vercel.app/api/cron/keepalive`
+
+## Sao lưu tự động (PLAN §9.2)
+
+Chạy migration `20261215000000_backups_bucket.sql` (tạo bucket riêng tư `backups`). Vercel Cron gọi
+`/api/cron/backup` mỗi Chủ nhật 02:00 (giờ Việt Nam), dùng chung `CRON_SECRET` và `SUPABASE_SERVICE_ROLE_KEY` ở trên;
+app giữ 8 bản gần nhất. Trong **Cài đặt → Sao lưu & dữ liệu**: xem/tải/khôi phục bản backup, "Backup ngay",
+"Xuất JSON", "Xuất CSV cho Anki", "Nhập JSON". Thỉnh thoảng tải một bản về máy hoặc Google Drive.
+
+## Cài lên điện thoại (PWA)
+
+- iPhone (Safari): nút Chia sẻ → **Thêm vào MH chính**. Android (Chrome): menu ⋮ → **Cài đặt ứng dụng**.
+- Mở app ít nhất một lần khi có mạng; sau đó trang Hôm nay và Ôn tập mở được khi offline. Lượt ôn làm offline được
+  lưu trên máy và tự đồng bộ khi có mạng lại.

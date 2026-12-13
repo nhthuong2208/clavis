@@ -4,6 +4,7 @@ import { Logo } from "@/components/layout/logo";
 import { BottomNav, SettingsLink, SidebarNav } from "@/components/layout/nav";
 import { EnrichQueueProvider } from "@/components/enrich/enrich-queue";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { OfflineSync } from "@/components/pwa/offline-sync";
 import { Button } from "@/components/ui/button";
 import { signOut } from "@/lib/auth/actions";
 
@@ -12,6 +13,7 @@ import { signOut } from "@/lib/auth/actions";
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <EnrichQueueProvider>
+    <OfflineSync />
     <div className="min-h-dvh md:flex">
       {/* Desktop sidebar */}
       <aside className="bg-sidebar sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r p-4 md:flex">

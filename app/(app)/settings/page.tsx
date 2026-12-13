@@ -11,6 +11,8 @@ import { signOut } from "@/lib/auth/actions";
 import { requireOwner } from "@/lib/auth/session";
 import { AiSettings } from "./ai-settings";
 import { AiUsage } from "./ai-usage";
+import { DataSettings } from "./data-settings";
+import { FsrsSettings } from "./fsrs-settings";
 import { StorageUsageCard } from "./storage-usage";
 import { StudySettingsForm } from "./study-settings-form";
 
@@ -39,11 +41,13 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
         <StudySettingsForm />
+        <FsrsSettings />
         <Suspense fallback={<Skeleton className="h-96 w-full rounded-xl" />}>
           <AiSection />
         </Suspense>
         <AiUsage />
         <StorageUsageCard />
+        <DataSettings />
       </div>
     </>
   );

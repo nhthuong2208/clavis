@@ -12,7 +12,10 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSupabase } from "@/hooks/use-supabase";
 import { errorMessage } from "@/lib/errors";
+import { backfillContextCards } from "@/lib/db/cards";
+import { Scheduler } from "@/lib/srs/scheduler";
 import {
+  enabledContextCardTypes,
   RETENTION_OPTIONS,
   loadStudySettings,
   saveStudySettings,
@@ -23,11 +26,16 @@ import {
 export function StudySettingsForm() {
   const sb = useSupabase();
   const [settings, setSettings] = useState<StudySettings | null>(null);
+  /** Settings as last saved, to detect card types that were just switched on. */
+  const [saved, setSaved] = useState<StudySettings | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     loadStudySettings(sb)
-      .then(setSettings)
+      .then((s) => {
+        setSettings(s);
+        setSaved(s);
+      })
       .catch((e) => toast.error(`Không tải được cài đặt: ${errorMessage(e)}`));
   }, [sb]);
 
@@ -41,7 +49,18 @@ export function StudySettingsForm() {
     setSaving(true);
     try {
       await saveStudySettings(sb, parsed.data);
-      toast.success("Đã lưu cài đặt.");
+      const before = saved ? enabledContextCardTypes(saved) : [];
+      const switchedOn = enabledContextCardTypes(parsed.data).filter((t) => !before.includes(t));
+      setSaved(parsed.data);
+      if (switchedOn.length > 0) {
+        const scheduler = await Scheduler.create(parsed.data.retention, parsed.data.fsrsWeights);
+        const added = await backfillContextCards(sb, scheduler, switchedOn);
+        toast.success(
+          added > 0 ? `Đã lưu. Mở thêm ${added} thẻ, rải đều trong 7 ngày tới.` : "Đã lưu cài đặt.",
+        );
+      } else {
+        toast.success("Đã lưu cài đặt.");
+      }
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -114,8 +133,8 @@ export function StudySettingsForm() {
             <fieldset className="space-y-1">
               <legend className="mb-1 text-sm font-medium">Loại thẻ</legend>
               <p className="text-muted-foreground text-xs">
-                Nhận diện và Nhớ lại luôn bật. Điền vào câu và Nói cụm mở sau khi thẻ Nhớ lại được ôn lần đầu và từ đã
-                có câu ví dụ / cụm (thường do AI bổ sung).
+                Nhận diện và Nhớ lại luôn bật. Các thẻ dưới đây mở sau khi thẻ Nhớ lại được ôn lần đầu (Điền vào câu / Nói
+                cụm cần từ đã có câu ví dụ / cụm). Bật một loại mới sẽ mở thẻ cho các từ đã đủ điều kiện, rải trong 7 ngày.
               </p>
               <ToggleRow
                 checked={settings.enableCloze}
@@ -127,7 +146,17 @@ export function StudySettingsForm() {
                 onChange={(v) => setSettings({ ...settings, enableChunk: v })}
                 label="Nói cụm (chunk)"
               />
+              <ToggleRow
+                checked={settings.enableListen}
+                onChange={(v) => setSettings({ ...settings, enableListen: v })}
+                label="Nghe (listen) — nghe phát âm, nhớ lại từ"
+              />
             </fieldset>
+            <ToggleRow
+              checked={settings.autoSpeak}
+              onChange={(v) => setSettings({ ...settings, autoSpeak: v })}
+              label="Tự phát âm khi hiện thẻ Nhận diện"
+            />
             <ToggleRow
               checked={settings.autoEnrich}
               onChange={(v) => setSettings({ ...settings, autoEnrich: v })}
