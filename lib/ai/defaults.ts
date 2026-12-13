@@ -1,0 +1,70 @@
+import { z } from "zod";
+import { AI_PROVIDERS, AI_TASKS, type AIProvider, type AITask } from "./types";
+
+export type RouteConfig = { provider: AIProvider; model: string };
+export type AIRouting = Record<AITask, RouteConfig>;
+
+/** PLAN §2.2. Editable in Settings (settings key `ai_routing`). */
+export const DEFAULT_AI_ROUTING: AIRouting = {
+  extract: { provider: "anthropic", model: "claude-sonnet-5-5" }, // vision
+  enrich: { provider: "anthropic", model: "claude-haiku-5-5" }, // many small batches, cheap
+  compare: { provider: "anthropic", model: "claude-opus-5-5" }, // needs depth
+  drill: { provider: "anthropic", model: "claude-haiku-5-5" },
+  grade: { provider: "anthropic", model: "claude-sonnet-5-5" },
+  dialog: { provider: "anthropic", model: "claude-sonnet-5-5" },
+};
+
+export const TASK_LABEL: Record<AITask, { name: string; hint: string }> = {
+  extract: { name: "Trích xuất", hint: "Đọc ảnh/PDF (cần vision) — Giai đoạn 4" },
+  enrich: { name: "Bổ sung từ", hint: "Pinyin, Hán Việt, cụm, ví dụ — chạy nhiều, nên rẻ" },
+  compare: { name: "Phân biệt từ", hint: "Từ dễ nhầm — cần model mạnh (Giai đoạn 5)" },
+  drill: { name: "Tạo câu luyện", hint: "Câu dịch Việt → Trung (Giai đoạn 5)" },
+  grade: { name: "Chấm câu dịch", hint: "Chỉ lỗi dịch từng chữ (Giai đoạn 5)" },
+  dialog: { name: "Hội thoại", hint: "Hội thoại tình huống (Giai đoạn 5)" },
+};
+
+export const PROVIDER_LABEL: Record<AIProvider, string> = {
+  anthropic: "Anthropic (Claude)",
+  openai: "OpenAI",
+  gemini: "Google Gemini",
+};
+
+/** Suggestions only: any model name can be typed in Settings. */
+export const MODEL_SUGGESTIONS: Record<AIProvider, string[]> = {
+  anthropic: ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"],
+  openai: ["gpt-5-mini", "gpt-5"],
+  gemini: ["gemini-2.5-flash", "gemini-2.5-pro"],
+};
+
+/** Cheap model used by "Kiểm tra kết nối" when no task routes to that provider. */
+export const TEST_MODEL: Record<AIProvider, string> = {
+  anthropic: "claude-haiku-5-5",
+  openai: "gpt-5-mini",
+  gemini: "gemini-2.5-flash",
+};
+
+const routeSchema = z.object({
+  provider: z.enum(AI_PROVIDERS),
+  model: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .regex(/^[\w.:/@-]+$/, "Tên model chỉ gồm chữ, số và . _ - : / @"),
+});
+
+export const aiRoutingSchema = z.object(
+  Object.fromEntries(AI_TASKS.map((t) => [t, routeSchema])) as Record<AITask, typeof routeSchema>,
+);
+
+/** Merges a stored (possibly partial or stale) value over the defaults, per task. */
+export function mergeRouting(stored: unknown): AIRouting {
+  const result = { ...DEFAULT_AI_ROUTING };
+  if (stored && typeof stored === "object") {
+    for (const task of AI_TASKS) {
+      const parsed = routeSchema.safeParse((stored as Record<string, unknown>)[task]);
+      if (parsed.success) result[task] = parsed.data;
+    }
+  }
+  return result;
+}

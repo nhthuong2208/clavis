@@ -1,11 +1,16 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { connection } from "next/server";
 import { LogOutIcon } from "lucide-react";
-import { ComingSoon, PageHeader } from "@/components/layout/page-header";
+import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { availableProviders } from "@/lib/ai/keys";
 import { signOut } from "@/lib/auth/actions";
 import { requireOwner } from "@/lib/auth/session";
+import { AiSettings } from "./ai-settings";
+import { AiUsage } from "./ai-usage";
 import { StudySettingsForm } from "./study-settings-form";
 
 export const metadata: Metadata = { title: "Cài đặt" };
@@ -33,7 +38,10 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
         <StudySettingsForm />
-        <ComingSoon phase={3}>Bảng định tuyến AI và thống kê chi phí.</ComingSoon>
+        <Suspense fallback={<Skeleton className="h-96 w-full rounded-xl" />}>
+          <AiSection />
+        </Suspense>
+        <AiUsage />
       </div>
     </>
   );
@@ -42,4 +50,11 @@ export default function SettingsPage() {
 async function AccountEmail() {
   const owner = await requireOwner();
   return <span>Đăng nhập bằng {owner.email}</span>;
+}
+
+async function AiSection() {
+  // Read keys at request time so a newly added env var shows up without a rebuild.
+  await connection();
+  await requireOwner();
+  return <AiSettings available={availableProviders()} />;
 }

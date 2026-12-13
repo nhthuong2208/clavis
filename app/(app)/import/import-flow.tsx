@@ -17,6 +17,7 @@ import { parseText } from "@/lib/import/parse-text";
 import { normalizeTerm, toPinyin } from "@/lib/lang/zh";
 import { loadStudySettings } from "@/lib/settings";
 import { Scheduler } from "@/lib/srs/scheduler";
+import { useEnrichQueue } from "@/components/enrich/enrich-queue";
 import { cn } from "@/lib/utils";
 
 type Row = {
@@ -41,6 +42,8 @@ const SAMPLE = `注意 chú ý
 export function ImportFlow() {
   const sb = useSupabase();
   const [step, setStep] = useState<Step>("input");
+  const enrichQueue = useEnrichQueue();
+  const [autoEnriched, setAutoEnriched] = useState(false);
   const [text, setText] = useState("");
   const [fromFile, setFromFile] = useState(false);
   const [rows, setRows] = useState<Row[]>([]);
@@ -130,6 +133,8 @@ export function ImportFlow() {
         kind: fromFile ? "csv" : "manual",
       });
       setResult(res);
+      setAutoEnriched(settings.autoEnrich && res.addedIds.length > 0);
+      if (settings.autoEnrich) enrichQueue.enqueue(res.addedIds);
       setStep("done");
     } catch (e) {
       toast.error(`Lưu thất bại: ${errorMessage(e)}`);
@@ -155,6 +160,11 @@ export function ImportFlow() {
           <p className="text-lg font-semibold">Đã thêm {result.added} từ mới vào kho</p>
           {result.tagged > 0 && (
             <p className="text-muted-foreground text-sm">Gắn nhãn cho {result.tagged} từ đã có.</p>
+          )}
+          {autoEnriched && (
+            <p className="text-muted-foreground text-sm">
+              AI đang bổ sung Hán Việt, cụm và ví dụ ở chế độ nền — bạn có thể ôn ngay.
+            </p>
           )}
         </div>
         <div className="flex flex-col justify-center gap-2 sm:flex-row">

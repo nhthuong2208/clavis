@@ -11,12 +11,17 @@ export type Owner = { id: string; email: string };
  * Reads cookies → in Server Components, render the caller inside <Suspense>.
  */
 export async function requireOwner(): Promise<Owner> {
+  const owner = await getOwner();
+  if (!owner) redirect("/login");
+  return owner;
+}
+
+/** Like `requireOwner()` but returns null instead of redirecting (for Route Handlers → 401). */
+export async function getOwner(): Promise<Owner | null> {
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
   const claims = data?.claims;
   const email = claims?.email as string | undefined;
-  if (!claims || !email || !isOwnerEmail(email)) {
-    redirect("/login");
-  }
+  if (!claims || !email || !isOwnerEmail(email)) return null;
   return { id: claims.sub, email };
 }

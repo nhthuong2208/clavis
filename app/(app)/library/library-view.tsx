@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { SearchIcon } from "lucide-react";
+import { SearchIcon, SparklesIcon } from "lucide-react";
+import { useEnrichQueue } from "@/components/enrich/enrich-queue";
 import { toast } from "sonner";
 import { buttonVariants, Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -39,6 +40,7 @@ export function LibraryView() {
   const [notEnriched, setNotEnriched] = useState(false);
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [openId, setOpenId] = useState<string | null>(null);
+  const enrichQueue = useEnrichQueue();
 
   const reload = useCallback(async () => {
     try {
@@ -52,9 +54,9 @@ export function LibraryView() {
   }, [sb]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial data load
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial load + refresh after each AI batch
     void reload();
-  }, [reload]);
+  }, [reload, enrichQueue.version]);
 
   const indexed = useMemo<IndexedWord[]>(() => {
     const byWord = new Map<string, Card[]>();
@@ -110,6 +112,7 @@ export function LibraryView() {
   }, [indexed]);
 
   const open = indexed.find((i) => i.word.id === openId) ?? null;
+  const notEnrichedIds = indexed.filter((i) => !i.word.enriched).map((i) => i.word.id);
 
   if (words === null) {
     return (
@@ -180,7 +183,20 @@ export function LibraryView() {
         </label>
       </div>
 
-      <p className="text-muted-foreground text-sm">{filtered.length} từ</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-muted-foreground text-sm">{filtered.length} từ</p>
+        {notEnrichedIds.length > 0 && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={enrichQueue.running}
+            onClick={() => enrichQueue.enqueue(notEnrichedIds)}
+          >
+            <SparklesIcon />
+            {enrichQueue.running ? "Đang bổ sung AI…" : `Bổ sung AI cho ${notEnrichedIds.length} từ còn thiếu`}
+          </Button>
+        )}
+      </div>
 
       <ul className="divide-y rounded-xl border">
         {filtered.slice(0, limit).map((i) => (

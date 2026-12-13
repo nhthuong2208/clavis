@@ -40,8 +40,9 @@ hoặc cấu hình SMTP riêng.
 ## Deploy lên Vercel
 
 1. Đẩy repo lên GitHub, rồi **Import Project** trên vercel.com (framework tự nhận Next.js, dùng pnpm).
-2. Thêm biến môi trường: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `APP_OWNER_EMAIL`
-   (các key AI để sau, từ Giai đoạn 3).
+2. Thêm biến môi trường: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `APP_OWNER_EMAIL`,
+   và key AI của provider bạn dùng: `ANTHROPIC_API_KEY` (mặc định), `OPENAI_API_KEY`, `GEMINI_API_KEY`
+   (không có tiền tố `NEXT_PUBLIC_`; provider thiếu key bị ẩn khỏi Cài đặt).
 3. Deploy, rồi cập nhật *Site URL* / *Redirect URLs* ở bước 4 phía trên bằng URL thật.
 
 ## Giữ project Supabase không bị tạm dừng (PLAN §9.1)

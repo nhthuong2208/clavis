@@ -3,7 +3,7 @@ import type { Scheduler } from "@/lib/srs/scheduler";
 import type { Card, ContextKind, Word, WordContext } from "./types";
 
 const PAGE = 1000; // Supabase caps a response at 1000 rows by default.
-const IN_CHUNK = 200; // Keep `in (...)` URLs short.
+export const IN_CHUNK = 200; // Keep `in (...)` URLs short.
 
 type PageResult = PromiseLike<{ data: unknown[] | null; error: unknown }>;
 
@@ -18,7 +18,7 @@ export async function fetchAllRows<T>(page: (from: number, to: number) => PageRe
   }
 }
 
-function chunk<T>(items: T[], size: number) {
+export function chunk<T>(items: T[], size: number) {
   const out: T[][] = [];
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
   return out;
@@ -119,7 +119,7 @@ export async function importWords(sb: SupabaseClient, scheduler: Scheduler, inpu
     }
   }
 
-  return { added: inserted.length, tagged: input.existing.length };
+  return { added: inserted.length, addedIds: inserted.map((w) => w.id as string), tagged: input.existing.length };
 }
 
 export type WordPatch = Partial<

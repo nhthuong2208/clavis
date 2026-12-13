@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2Icon, PlusIcon, RotateCcwIcon, Trash2Icon, Volume2Icon, XIcon } from "lucide-react";
+import { Loader2Icon, PlusIcon, RotateCcwIcon, SparklesIcon, Trash2Icon, Volume2Icon, XIcon } from "lucide-react";
+import { useEnrichQueue } from "@/components/enrich/enrich-queue";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -34,7 +35,8 @@ import {
 import { errorMessage } from "@/lib/errors";
 import { normalizeTerm, toPinyin } from "@/lib/lang/zh";
 import { speak } from "@/lib/speech";
-import { loadStudySettings } from "@/lib/settings";
+import { unlockContextCards } from "@/lib/db/cards";
+import { enabledContextCardTypes, loadStudySettings } from "@/lib/settings";
 import { Scheduler, State } from "@/lib/srs/scheduler";
 import type { WordStatus } from "@/lib/srs/status";
 import { cn } from "@/lib/utils";
@@ -102,6 +104,8 @@ function WordDetail({
   });
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState<null | "delete" | "reset">(null);
+  const enrichQueue = useEnrichQueue();
+  const enriching = enrichQueue.running && enrichQueue.isQueued(word.id);
 
   const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -233,6 +237,22 @@ function WordDetail({
         <ContextsEditor wordId={word.id} />
         <Separator />
 
+        <section className="space-y-1.5">
+          <Button
+            variant="outline"
+            className="w-full"
+            disabled={enriching}
+            onClick={() => enrichQueue.enqueue([word.id])}
+          >
+            {enriching ? <Loader2Icon className="animate-spin" /> : <SparklesIcon />}
+            {enriching ? "Đang bổ sung AI…" : word.enriched ? "Bổ sung lại bằng AI" : "Bổ sung bằng AI"}
+          </Button>
+          <p className="text-muted-foreground text-xs">
+            AI điền pinyin, Hán Việt, loại từ, cấp, cụm và câu ví dụ. Nội dung bạn đã viết được giữ nguyên; cụm/ví dụ do
+            AI tạo trước đó sẽ được thay mới.
+          </p>
+        </section>
+
         <section className="flex flex-col gap-2 sm:flex-row">
           <Button variant="outline" onClick={() => setConfirm("reset")} className="flex-1">
             <RotateCcwIcon /> Học lại từ đầu
@@ -326,6 +346,12 @@ function ContextsEditor({ wordId }: { wordId: string }) {
               try {
                 const created = await addContext(sb, wordId, { ...input, kind: section.kind });
                 setItems((prev) => [...prev!, created]);
+                // A new example/chunk may unlock cloze/chunk cards (if recall was reviewed already).
+                void (async () => {
+                  const settings = await loadStudySettings(sb);
+                  const scheduler = await Scheduler.create(settings.retention);
+                  await unlockContextCards(sb, scheduler, [wordId], enabledContextCardTypes(settings));
+                })().catch(() => undefined);
               } catch (e) {
                 toast.error(errorMessage(e));
                 throw e;

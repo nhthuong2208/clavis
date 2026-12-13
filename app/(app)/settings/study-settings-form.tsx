@@ -5,6 +5,7 @@ import { Loader2Icon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -66,7 +67,7 @@ export function StudySettingsForm() {
                 value={settings.level}
                 onChange={(e) => setSettings({ ...settings, level: e.target.value })}
               />
-              <p className="text-muted-foreground text-xs">Dùng trong mọi yêu cầu gửi AI (từ Giai đoạn 3).</p>
+              <p className="text-muted-foreground text-xs">Dùng trong mọi yêu cầu gửi AI.</p>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
@@ -110,6 +111,28 @@ export function StudySettingsForm() {
                 ))}
               </NativeSelect>
             </div>
+            <fieldset className="space-y-1">
+              <legend className="mb-1 text-sm font-medium">Loại thẻ</legend>
+              <p className="text-muted-foreground text-xs">
+                Nhận diện và Nhớ lại luôn bật. Điền vào câu và Nói cụm mở sau khi thẻ Nhớ lại được ôn lần đầu và từ đã
+                có câu ví dụ / cụm (thường do AI bổ sung).
+              </p>
+              <ToggleRow
+                checked={settings.enableCloze}
+                onChange={(v) => setSettings({ ...settings, enableCloze: v })}
+                label="Điền vào câu (cloze)"
+              />
+              <ToggleRow
+                checked={settings.enableChunk}
+                onChange={(v) => setSettings({ ...settings, enableChunk: v })}
+                label="Nói cụm (chunk)"
+              />
+            </fieldset>
+            <ToggleRow
+              checked={settings.autoEnrich}
+              onChange={(v) => setSettings({ ...settings, autoEnrich: v })}
+              label="Tự bổ sung AI sau khi nạp từ"
+            />
             <Button type="submit" disabled={saving}>
               {saving && <Loader2Icon className="animate-spin" />}
               Lưu
@@ -118,5 +141,14 @@ export function StudySettingsForm() {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+function ToggleRow({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <label className="flex min-h-11 items-center gap-2 text-sm md:min-h-9">
+      <Checkbox checked={checked} onCheckedChange={onChange} />
+      {label}
+    </label>
   );
 }

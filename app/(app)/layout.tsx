@@ -2,6 +2,7 @@ import Link from "next/link";
 import { LogOutIcon } from "lucide-react";
 import { Logo } from "@/components/layout/logo";
 import { BottomNav, SettingsLink, SidebarNav } from "@/components/layout/nav";
+import { EnrichQueueProvider } from "@/components/enrich/enrich-queue";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { signOut } from "@/lib/auth/actions";
@@ -10,6 +11,7 @@ import { signOut } from "@/lib/auth/actions";
 // This layout stays static so it can be part of the prerendered shell.
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
+    <EnrichQueueProvider>
     <div className="min-h-dvh md:flex">
       {/* Desktop sidebar */}
       <aside className="bg-sidebar sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r p-4 md:flex">
@@ -44,5 +46,6 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
 
       <BottomNav />
     </div>
+    </EnrichQueueProvider>
   );
 }

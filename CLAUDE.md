@@ -3,7 +3,7 @@
 @AGENTS.md
 
 - Tên app: CLAVIS (Contextual Learning And Vocabulary In Spaced repetition). Repo/package: `clavis`.
-- Đọc PLAN.md trước khi làm. Chỉ làm giai đoạn được yêu cầu. Đã xong: Giai đoạn 1 (khung, dữ liệu, đăng nhập), Giai đoạn 2 (kho từ, nhập tay/CSV, ôn FSRS).
+- Đọc PLAN.md trước khi làm. Chỉ làm giai đoạn được yêu cầu. Đã xong: Giai đoạn 1 (khung, dữ liệu, đăng nhập), Giai đoạn 2 (kho từ, nhập tay/CSV, ôn FSRS), Giai đoạn 3 (AI Router, `enrich`, thẻ cloze/chunk).
 - UI và nội dung hiển thị bằng tiếng Việt; code, tên biến, comment, commit bằng tiếng Anh.
 - Package manager: **pnpm**. Trước khi báo xong chạy: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
 
@@ -62,8 +62,22 @@
 - Không cần sửa schema mục 3 cho các phần trên.
 
 ## AI (từ Giai đoạn 3)
-- Mọi lời gọi AI đi qua `lib/ai/router.ts`; không gọi SDK provider trực tiếp ở nơi khác.
+- Mọi lời gọi AI đi qua `runAI(sb, { task, system, user, images?, schema, maxTokens? })` trong `lib/ai/router.ts`
+  (server-only); không gọi SDK provider trực tiếp ở nơi khác. Router: đọc bảng định tuyến (`settings` key `ai_routing`,
+  mặc định `lib/ai/defaults.ts`) → adapter provider → parse JSON + validate zod, sai thì retry 1 lần kèm lỗi
+  (`lib/ai/structured.ts`) → ghi `ai_usage` cho **mỗi** lần gọi.
+- Provider: `lib/ai/providers/anthropic.ts` (SDK `@anthropic-ai/sdk`, structured outputs qua `zodOutputFormat`),
+  `openai.ts` / `gemini.ts` (fetch REST, JSON mode, schema mô tả trong prompt). Chung kiểu `ProviderAdapter`.
+- Schema output dùng cho structured outputs: không đặt ràng buộc số/chuỗi (min/max/length) trong schema gửi đi;
+  kiểm tra/làm sạch ở bước xử lý sau (ví dụ `lib/enrich/apply.ts`).
+- Prompt + schema mỗi task ở `lib/ai/prompts/<task>.ts`, nhận `{level}` từ cài đặt học.
+- API key chỉ đọc qua `lib/ai/keys.ts` (server-only); client chỉ nhận boolean "provider nào có key".
+- Lỗi hiển thị cho người dùng: `AIError` (thông điệp tiếng Việt, có `code`).
 - Mọi output AI phải validate bằng zod; không render HTML từ output AI.
+- `enrich`: `POST /api/ai/enrich { wordIds ≤ 8 }` → `lib/enrich/run.ts`. Hàng đợi chạy nền phía client
+  (`components/enrich/enrich-queue.tsx`, `useEnrichQueue()`), từng lô một; dữ liệu reload khi `version` tăng.
+  Quy tắc ghi: pinyin AI thắng nếu hợp lệ; nghĩa/Hán Việt/loại từ/cấp/lưu ý chỉ điền chỗ trống; contexts `source='ai'`
+  cũ bị thay, contexts của người dùng giữ nguyên.
 
 ## Dữ liệu & ngôn ngữ
 - Chuẩn hoá chữ Hán bằng `lib/lang/zh.ts` trước khi lưu hoặc so trùng (từ Giai đoạn 2).
@@ -75,7 +89,11 @@
 - Ngày học bắt đầu lúc 04:00 giờ máy (`lib/srs/day.ts`). Mỗi từ tối đa 1 thẻ/ngày (bury siblings).
 - Thẻ `recognize` tạo khi nạp từ; `recall` được tạo (đến hạn ngày mai) sau lượt ôn `recognize` đầu tiên.
 - `review_logs.state` = trạng thái FSRS *trước* khi ôn (0 = New) → dùng để đếm số từ mới đã học hôm nay.
-- Loại thẻ đang bật: `ENABLED_CARD_TYPES` trong `lib/db/review.ts`.
+- Loại thẻ có UI: `ENABLED_CARD_TYPES` (`lib/db/review.ts`); cài đặt bật/tắt cloze/chunk (`enabledCardTypes`).
+- `cloze`/`chunk` mở (đến hạn ngày học kế tiếp) bằng `unlockContextCards` (`lib/db/cards.ts`) khi thẻ `recall` đã ôn ≥ 1
+  lần **và** có context phù hợp (`lib/srs/context-cards.ts`: câu ví dụ chứa nguyên văn từ / cụm có nghĩa tiếng Việt).
+  Gọi sau lượt ôn `recall` đầu tiên, sau `enrich`, và khi người dùng thêm context. Hoàn tác xoá các thẻ vừa mở.
+- Thẻ cloze/chunk chọn context theo `reps % số context` (xoay vòng); thiếu context thì bị bỏ khỏi hàng đợi.
 
 ## UI
 - Mobile-first. Mobile: thanh dưới 5 mục + Cài đặt ở góc trên phải. Desktop (`md+`): sidebar 6 mục.

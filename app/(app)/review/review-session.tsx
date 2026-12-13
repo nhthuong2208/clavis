@@ -15,11 +15,12 @@ import {
   type ReviewItem,
   type SavedReview,
 } from "@/lib/db/review";
-import type { WordContext } from "@/lib/db/types";
+import type { CardType, WordContext } from "@/lib/db/types";
 import { errorMessage } from "@/lib/errors";
 import { normalizeTerm } from "@/lib/lang/zh";
-import { loadStudySettings } from "@/lib/settings";
+import { loadStudySettings, type StudySettings } from "@/lib/settings";
 import { speak } from "@/lib/speech";
+import { clozeExamples, pickContext, sameHan, splitOnTerm, usableChunks } from "@/lib/srs/context-cards";
 import { requeue } from "@/lib/srs/queue";
 import { GRADES, Rating, Scheduler, State, type Grade, type IntervalPreview } from "@/lib/srs/scheduler";
 import { cn } from "@/lib/utils";
@@ -29,6 +30,14 @@ type HistoryEntry = {
   doneBefore: number;
   item: ReviewItem;
   saved: Promise<SavedReview | null>;
+};
+
+const CARD_LABEL: Record<CardType, string> = {
+  recognize: "Nhận diện",
+  recall: "Nhớ lại",
+  cloze: "Điền vào câu",
+  chunk: "Nói cụm",
+  listen: "Nghe",
 };
 
 const GRADE_UI: Record<Grade, { label: string; className: string }> = {
@@ -41,6 +50,7 @@ const GRADE_UI: Record<Grade, { label: string; className: string }> = {
 export function ReviewSession() {
   const sb = useSupabase();
   const [scheduler, setScheduler] = useState<Scheduler | null>(null);
+  const [settings, setSettings] = useState<StudySettings | null>(null);
   const [queue, setQueue] = useState<ReviewItem[] | null>(null);
   const [contexts, setContexts] = useState<Map<string, WordContext[]>>(new Map());
   const [done, setDone] = useState(0);
@@ -65,6 +75,7 @@ export function ReviewSession() {
           loadReviewSession(sb, settings),
         ]);
         if (cancelled) return;
+        setSettings(settings);
         setScheduler(sched);
         setContexts(data.contexts);
         setDoneBefore(data.reviewsDoneToday);
@@ -91,11 +102,17 @@ export function ReviewSession() {
     setPreviews(scheduler.preview(current.fsrs, new Date()));
     setFlipped(true);
     if (current.card_type === "recall") speak(current.words.term);
-  }, [current, scheduler, flipped]);
+    if (current.card_type === "cloze" || current.card_type === "chunk") {
+      const ctx = contexts.get(current.word_id) ?? [];
+      const list = current.card_type === "cloze" ? clozeExamples(current.words.term, ctx) : usableChunks(ctx);
+      const picked = pickContext(list, current.fsrs.reps);
+      if (picked) speak(picked.text);
+    }
+  }, [current, scheduler, flipped, contexts]);
 
   const rate = useCallback(
     (grade: Grade) => {
-      if (!current || !scheduler || !queue || !flipped) return;
+      if (!current || !scheduler || !settings || !queue || !flipped) return;
       const now = new Date();
       const outcome = scheduler.review(current.fsrs, grade, now);
       const updated: ReviewItem = { ...current, fsrs: outcome.card, due: outcome.due.toISOString() };
@@ -103,7 +120,7 @@ export function ReviewSession() {
       const durationMs = Math.min(performance.now() - shownAt.current, 10 * 60_000);
 
       const saved = (writes.current = writes.current.then(() =>
-        saveReview(sb, scheduler, { item: current, grade, outcome, durationMs, now }).catch((e) => {
+        saveReview(sb, scheduler, { item: current, grade, outcome, durationMs, now, settings }).catch((e) => {
           toast.error(`Không lưu được lượt ôn: ${errorMessage(e)}`);
           return null;
         }),
@@ -116,7 +133,7 @@ export function ReviewSession() {
       setAnswer("");
       setShowHint(false);
     },
-    [current, scheduler, queue, flipped, done, sb],
+    [current, scheduler, settings, queue, flipped, done, sb],
   );
 
   const undo = useCallback(async () => {
@@ -232,7 +249,7 @@ export function ReviewSession() {
 
       <div className="bg-card flex min-h-80 flex-col rounded-2xl border p-5 shadow-sm md:p-8">
         <p className="text-muted-foreground mb-4 text-xs font-medium tracking-wide uppercase">
-          {current.card_type === "recognize" ? "Nhận diện" : "Nhớ lại"}
+          {CARD_LABEL[current.card_type]}
           {current.fsrs.state === State.New && current.card_type === "recognize" && " · Từ mới"}
         </p>
 
@@ -241,6 +258,16 @@ export function ReviewSession() {
             <TermDisplay term={word.term} />
             {flipped && <WordBack item={current} contexts={ctx} />}
           </div>
+        ) : current.card_type === "cloze" ? (
+          <ClozeCard item={current} contexts={ctx} flipped={flipped} />
+        ) : current.card_type === "chunk" ? (
+          <ChunkCard
+            item={current}
+            contexts={ctx}
+            flipped={flipped}
+            answer={answer}
+            onAnswerChange={setAnswer}
+          />
         ) : (
           <div className="flex flex-1 flex-col items-center gap-6">
             <div className="space-y-3 text-center">
@@ -319,8 +346,8 @@ function TermDisplay({ term }: { term: string }) {
   );
 }
 
-function AnswerCheck({ answer, term }: { answer: string; term: string }) {
-  const correct = normalizeTerm(answer) === term;
+function AnswerCheck({ answer, term, loose }: { answer: string; term: string; loose?: boolean }) {
+  const correct = loose ? sameHan(answer, term) : normalizeTerm(answer) === term;
   return (
     <p
       className={cn(
@@ -382,6 +409,100 @@ function WordBack({ item, contexts, hideTerm }: { item: ReviewItem; contexts: Wo
         </ul>
       )}
       {word.note && <p className="text-muted-foreground bg-muted/50 rounded-lg p-2 text-sm">💡 {word.note}</p>}
+    </div>
+  );
+}
+
+function ClozeCard({ item, contexts, flipped }: { item: ReviewItem; contexts: WordContext[]; flipped: boolean }) {
+  const word = item.words;
+  const example = pickContext(clozeExamples(word.term, contexts), item.fsrs.reps);
+  if (!example) return null;
+  const parts = splitOnTerm(example.text, word.term);
+  return (
+    <div className="flex flex-1 flex-col items-center gap-6">
+      <div className="space-y-3 text-center">
+        <p lang="zh" className="font-han text-3xl leading-relaxed md:text-4xl">
+          {parts.map((part, i) => (
+            <span key={i}>
+              {part}
+              {i < parts.length - 1 &&
+                (flipped ? (
+                  <mark className="text-primary rounded bg-transparent px-0.5 font-semibold underline decoration-2 underline-offset-4">
+                    {word.term}
+                  </mark>
+                ) : (
+                  <span className="border-primary text-muted-foreground mx-1 inline-block min-w-12 border-b-2">&nbsp;</span>
+                ))}
+            </span>
+          ))}
+        </p>
+        {example.translation_vi && <p className="text-muted-foreground">{example.translation_vi}</p>}
+        {flipped && example.reading && <p className="text-muted-foreground text-sm">{example.reading}</p>}
+      </div>
+      {flipped && (
+        <>
+          <TermDisplay term={word.term} />
+          <WordBack item={item} contexts={contexts} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function ChunkCard({
+  item,
+  contexts,
+  flipped,
+  answer,
+  onAnswerChange,
+}: {
+  item: ReviewItem;
+  contexts: WordContext[];
+  flipped: boolean;
+  answer: string;
+  onAnswerChange: (v: string) => void;
+}) {
+  const word = item.words;
+  const chunk = pickContext(usableChunks(contexts), item.fsrs.reps);
+  if (!chunk) return null;
+  return (
+    <div className="flex flex-1 flex-col items-center gap-6">
+      <div className="space-y-2 text-center">
+        <p className="text-2xl font-semibold">{chunk.translation_vi}</p>
+        <p className="text-muted-foreground text-sm">Nói hoặc gõ cụm tiếng Trung (có dùng từ đang học)</p>
+      </div>
+      {!flipped ? (
+        <Input
+          value={answer}
+          onChange={(e) => onAnswerChange(e.target.value)}
+          placeholder="Gõ cụm (không bắt buộc), Enter để lật"
+          lang="zh"
+          className="font-han max-w-xs text-center text-lg md:text-lg"
+          autoComplete="off"
+        />
+      ) : (
+        <>
+          {answer.trim() && <AnswerCheck answer={answer} term={chunk.text} loose />}
+          <div className="flex items-center gap-1">
+            <p lang="zh" className="font-han text-4xl leading-tight md:text-5xl">
+              {chunk.text}
+            </p>
+            <Button variant="ghost" size="icon" aria-label="Phát âm" onClick={() => speak(chunk.text)}>
+              <Volume2Icon className="size-5" />
+            </Button>
+          </div>
+          {chunk.reading && <p className="text-primary -mt-4 text-lg">{chunk.reading}</p>}
+          <div className="w-full border-t pt-4 text-center">
+            <p>
+              <span lang="zh" className="font-han text-xl">
+                {word.term}
+              </span>{" "}
+              <span className="text-muted-foreground">{word.reading}</span>
+            </p>
+            <p className="text-sm">{word.meaning_vi}</p>
+          </div>
+        </>
+      )}
     </div>
   );
 }
