@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ENRICH_BATCH_SIZE } from "@/lib/ai/prompts/enrich";
-import { AIError } from "@/lib/ai/types";
+import { aiErrorResponse } from "@/lib/ai/http";
 import { getOwner } from "@/lib/auth/session";
 import { enrichWords } from "@/lib/enrich/run";
 import { createClient } from "@/lib/supabase/server";
@@ -9,15 +9,6 @@ import { createClient } from "@/lib/supabase/server";
 export const maxDuration = 300;
 
 const bodySchema = z.object({ wordIds: z.array(z.uuid()).min(1).max(ENRICH_BATCH_SIZE) });
-
-const STATUS: Record<AIError["code"], number> = {
-  no_key: 400,
-  bad_request: 400,
-  auth: 502,
-  rate_limited: 429,
-  bad_output: 502,
-  provider_error: 502,
-};
 
 /** POST { wordIds } → enriches one batch with the `enrich` task (PLAN §4.1). */
 export async function POST(request: Request) {
@@ -33,11 +24,6 @@ export async function POST(request: Request) {
     const sb = await createClient();
     return Response.json(await enrichWords(sb, body.data.wordIds));
   } catch (e) {
-    if (e instanceof AIError) {
-      return Response.json({ error: e.message, code: e.code }, { status: STATUS[e.code] });
-    }
-    console.error("enrich failed", e);
-    const message = e instanceof Error ? e.message : "Lỗi không xác định";
-    return Response.json({ error: `Không bổ sung được: ${message}` }, { status: 500 });
+    return aiErrorResponse(e, "Không bổ sung được");
   }
 }

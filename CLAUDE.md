@@ -3,7 +3,7 @@
 @AGENTS.md
 
 - Tên app: CLAVIS (Contextual Learning And Vocabulary In Spaced repetition). Repo/package: `clavis`.
-- Đọc PLAN.md trước khi làm. Chỉ làm giai đoạn được yêu cầu. Đã xong: Giai đoạn 1 (khung, dữ liệu, đăng nhập), Giai đoạn 2 (kho từ, nhập tay/CSV, ôn FSRS), Giai đoạn 3 (AI Router, `enrich`, thẻ cloze/chunk).
+- Đọc PLAN.md trước khi làm. Chỉ làm giai đoạn được yêu cầu. Đã xong: Giai đoạn 1 (khung, dữ liệu, đăng nhập), Giai đoạn 2 (kho từ, nhập tay/CSV, ôn FSRS), Giai đoạn 3 (AI Router, `enrich`, thẻ cloze/chunk), Giai đoạn 4 (nạp từ ảnh/PDF, `extract`).
 - UI và nội dung hiển thị bằng tiếng Việt; code, tên biến, comment, commit bằng tiếng Anh.
 - Package manager: **pnpm**. Trước khi báo xong chạy: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
 
@@ -32,6 +32,12 @@
 - `lib/db/*` — truy vấn Supabase (nhận `SupabaseClient` làm tham số). `lib/settings.ts` — cài đặt học (bảng `settings`, key `study`, zod).
 - `lib/srs/*` — `scheduler.ts` (bọc ts-fsrs), `queue.ts` (xây hàng đợi, bury siblings, chèn từ mới, requeue), `status.ts`, `day.ts`.
 - `lib/import/parse-text.ts` — tách dòng/CSV/TSV/Anki thành `{term, reading?, meaning?}`.
+- `lib/import/image.ts` (nén ảnh client: cạnh dài ≤ 1600px, JPEG 0.8), `lib/import/pdf.ts` (pdf.js, chỉ chạy ở browser,
+  import động), `lib/import/pdf-plan.ts` (chế độ Tự động/Text/Ảnh, gom text ~6000 ký tự), `lib/import/extracted.ts`.
+- pdf.js: worker/CMap/font/wasm được `scripts/copy-pdfjs-assets.mjs` (postinstall) chép vào `public/pdfjs` (git-ignored,
+  bỏ qua trong `proxy.ts` và ESLint). Không import worker qua bundler.
+- `app/(app)/import/*` — Nạp từ: tab Văn bản / Ảnh / PDF → `useExtractJobs` (tối đa 2 request song song, tiến độ và
+  thử lại từng ảnh/trang) → màn hình duyệt chung → `importWords` → `uploadSourceFiles` (`lib/db/sources.ts`).
 - `app/api/cron/*` — Vercel Cron (`vercel.json`); xác thực bằng `isAuthorizedCron` (`lib/cron/auth.ts`,
   header `Authorization: Bearer ${CRON_SECRET}`), không qua session nên được miễn trong `proxy.ts`.
   Truy vấn dùng `createServiceClient()` (`lib/supabase/admin.ts`, server-only).
@@ -56,9 +62,10 @@
 - §9.2 backup hằng tuần — **làm ở Giai đoạn 6**: `/api/cron/backup` (dùng chung `CRON_SECRET`) xuất
   `words, contexts, cards, review_logs, notes, settings` ra `.json.gz` vào bucket `backups/`, giữ 8 bản mới nhất;
   Cài đặt có danh sách backup, nút tải về, nút "Backup ngay".
-- §9.3 tiết kiệm Storage — **làm ở Giai đoạn 4**: cài đặt `keep_source_files` (mặc định lưu ảnh đã nén / không lưu
-  file gốc); không lưu PDF gốc, chỉ ảnh nén các trang đã xử lý; luôn nén ảnh trước khi upload (cạnh dài ≤ 1600px,
-  JPEG 0.8); Cài đặt hiển thị dung lượng database (MB/500) và Storage (MB/1024), cảnh báo khi > 80%.
+- §9.3 tiết kiệm Storage: **đã làm** (Giai đoạn 4). Cài đặt `keepSourceFiles` (`compressed` mặc định / `none`);
+  PDF gốc không bao giờ được tải lên, chỉ lưu ảnh nén của các trang đã đọc bằng vision; ảnh lưu ở bucket `sources`
+  dạng `<sourceId>/001.jpg`, `sources.file_path` = `<sourceId>/`. Dung lượng đọc qua RPC `storage_usage()`
+  (security definer, chỉ trả dữ liệu cho owner), cảnh báo khi > 80% của 500 MB / 1024 MB.
 - Không cần sửa schema mục 3 cho các phần trên.
 
 ## AI (từ Giai đoạn 3)
@@ -74,6 +81,8 @@
 - API key chỉ đọc qua `lib/ai/keys.ts` (server-only); client chỉ nhận boolean "provider nào có key".
 - Lỗi hiển thị cho người dùng: `AIError` (thông điệp tiếng Việt, có `code`).
 - Mọi output AI phải validate bằng zod; không render HTML từ output AI.
+- `extract`: `POST /api/ai/extract { mode: focus|all, text | image, label? }` (một ảnh hoặc một lô text mỗi request;
+  body < 4 MB vì giới hạn Vercel) → trả `entries` đã chuẩn hoá. Lỗi `no_key`/`auth`/401 dừng cả lượt đọc.
 - `enrich`: `POST /api/ai/enrich { wordIds ≤ 8 }` → `lib/enrich/run.ts`. Hàng đợi chạy nền phía client
   (`components/enrich/enrich-queue.tsx`, `useEnrichQueue()`), từng lô một; dữ liệu reload khi `version` tăng.
   Quy tắc ghi: pinyin AI thắng nếu hợp lệ; nghĩa/Hán Việt/loại từ/cấp/lưu ý chỉ điền chỗ trống; contexts `source='ai'`

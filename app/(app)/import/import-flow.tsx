@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2Icon, FileUpIcon, Loader2Icon } from "lucide-react";
+import { CheckCircle2Icon, FileTextIcon, FileUpIcon, ImageIcon, Loader2Icon, SparklesIcon, TypeIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -11,14 +11,22 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useSupabase } from "@/hooks/use-supabase";
-import { findExistingWords, importWords, type ExistingWord } from "@/lib/db/words";
+import { uploadSourceFiles } from "@/lib/db/sources";
+import { findExistingWords, importWords, type ExistingWord, type ImportInput } from "@/lib/db/words";
+import { EXTRACT_TEXT_BATCH, type ExtractMode } from "@/lib/ai/prompts/extract";
+import { batchText } from "@/lib/import/pdf-plan";
 import { errorMessage } from "@/lib/errors";
-import { parseText } from "@/lib/import/parse-text";
+import { mergeDuplicates, parseText, type ParsedEntry } from "@/lib/import/parse-text";
 import { normalizeTerm, toPinyin } from "@/lib/lang/zh";
 import { loadStudySettings } from "@/lib/settings";
 import { Scheduler } from "@/lib/srs/scheduler";
 import { useEnrichQueue } from "@/components/enrich/enrich-queue";
 import { cn } from "@/lib/utils";
+import { callExtract, useExtractJobs, type JobResult } from "./extract-jobs";
+import { ExtractModeSelect } from "./extract-mode-select";
+import { ExtractProgress } from "./extract-progress";
+import { ImageSource } from "./image-source";
+import { PdfSource } from "./pdf-source";
 
 type Row = {
   key: number;
@@ -32,7 +40,15 @@ type Row = {
   checking: boolean;
 };
 
-type Step = "input" | "review" | "done";
+type Step = "input" | "extracting" | "review" | "done";
+type SourceTab = "text" | "image" | "pdf";
+type SourceKind = ImportInput["kind"];
+
+const TABS: { id: SourceTab; label: string; icon: typeof TypeIcon }[] = [
+  { id: "text", label: "Văn bản", icon: TypeIcon },
+  { id: "image", label: "Ảnh", icon: ImageIcon },
+  { id: "pdf", label: "PDF", icon: FileTextIcon },
+];
 
 const SAMPLE = `注意 chú ý
 认识 rènshi quen biết
@@ -50,7 +66,13 @@ export function ImportFlow() {
   const [info, setInfo] = useState<{ skipped: string[]; merged: number }>({ skipped: [], merged: 0 });
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ added: number; tagged: number } | null>(null);
+  const [result, setResult] = useState<{ added: number; tagged: number; stored?: number } | null>(null);
+  const [tab, setTab] = useState<SourceTab>("text");
+  const [kind, setKind] = useState<SourceKind>("manual");
+  /** Compressed images (photos / rendered PDF pages) to store with the source. */
+  const [sourceFiles, setSourceFiles] = useState<Blob[]>([]);
+  const [aiMode, setAiMode] = useState<ExtractMode>("all");
+  const extract = useExtractJobs();
   const fileInput = useRef<HTMLInputElement>(null);
   const nextKey = useRef(0);
 
@@ -65,11 +87,49 @@ export function ImportFlow() {
       toast.error("Không tìm thấy từ tiếng Trung nào.");
       return;
     }
+    setKind(fromFile ? "csv" : "manual");
+    setSourceFiles([]);
+    await toReview(parsed.entries, { skipped: parsed.skipped, merged: parsed.merged });
+  }
+
+  /** Starts an AI extraction run (images, PDF pages or pasted text). */
+  function startExtract(source: SourceKind, jobs: { label: string; run: () => Promise<JobResult> }[]) {
+    setKind(source);
+    extract.start(jobs);
+    setStep("extracting");
+  }
+
+  /** "Để AI lọc từ vựng": pasted paragraphs → `extract` in ~6000-character batches. */
+  function aiFilterText() {
+    const parts = batchText(text, EXTRACT_TEXT_BATCH);
+    if (parts.length === 0) return;
+    startExtract(
+      "manual",
+      parts.map((part, i) => ({
+        label: parts.length > 1 ? `Đoạn ${i + 1}/${parts.length}` : "Văn bản đã dán",
+        run: async () => ({ entries: await callExtract({ mode: aiMode, text: part }) }),
+      })),
+    );
+  }
+
+  async function finishExtract() {
+    const done = extract.jobs.filter((j) => j.status === "done" && j.result);
+    const { entries, merged } = mergeDuplicates(done.flatMap((j) => j.result!.entries));
+    setSourceFiles(done.flatMap((j) => j.result!.files ?? []));
+    await toReview(entries, { skipped: [], merged });
+  }
+
+  /** Shared by every source: duplicate check against the library, then the review screen. */
+  async function toReview(entries: ParsedEntry[], meta: { skipped: string[]; merged: number }) {
+    if (entries.length === 0) {
+      toast.error("Không tìm thấy từ tiếng Trung nào.");
+      return;
+    }
     setBusy(true);
     try {
-      const existing = await findExistingWords(sb, parsed.entries.map((e) => e.term));
+      const existing = await findExistingWords(sb, entries.map((e) => e.term));
       setRows(
-        parsed.entries.map((e) => {
+        entries.map((e) => {
           const found = existing.get(e.term) ?? null;
           return {
             key: nextKey.current++,
@@ -83,7 +143,7 @@ export function ImportFlow() {
           };
         }),
       );
-      setInfo({ skipped: parsed.skipped, merged: parsed.merged });
+      setInfo(meta);
       setStep("review");
     } catch (e) {
       toast.error(`Không kiểm tra được kho từ: ${errorMessage(e)}`);
@@ -130,9 +190,17 @@ export function ImportFlow() {
         })),
         existing: label.trim() ? tagRows.map((r) => r.existing!) : [],
         label: label.trim() || null,
-        kind: fromFile ? "csv" : "manual",
+        kind,
       });
-      setResult(res);
+      let stored = 0;
+      if (sourceFiles.length > 0 && settings.keepSourceFiles === "compressed") {
+        try {
+          stored = await uploadSourceFiles(sb, res.sourceId, sourceFiles);
+        } catch (e) {
+          toast.warning(`Đã lưu từ, nhưng không lưu được ảnh gốc: ${errorMessage(e)}`);
+        }
+      }
+      setResult({ ...res, stored });
       setAutoEnriched(settings.autoEnrich && res.addedIds.length > 0);
       if (settings.autoEnrich) enrichQueue.enqueue(res.addedIds);
       setStep("done");
@@ -148,6 +216,8 @@ export function ImportFlow() {
     setRows([]);
     setLabel("");
     setFromFile(false);
+    setSourceFiles([]);
+    extract.reset();
     setResult(null);
     setStep("input");
   }
@@ -160,6 +230,9 @@ export function ImportFlow() {
           <p className="text-lg font-semibold">Đã thêm {result.added} từ mới vào kho</p>
           {result.tagged > 0 && (
             <p className="text-muted-foreground text-sm">Gắn nhãn cho {result.tagged} từ đã có.</p>
+          )}
+          {!!result.stored && (
+            <p className="text-muted-foreground text-sm">Đã lưu {result.stored} ảnh nén làm nguồn.</p>
           )}
           {autoEnriched && (
             <p className="text-muted-foreground text-sm">
@@ -179,6 +252,22 @@ export function ImportFlow() {
           </Button>
         </div>
       </div>
+    );
+  }
+
+  if (step === "extracting") {
+    return (
+      <ExtractProgress
+        jobs={extract.jobs}
+        settled={extract.settled}
+        onRetry={extract.retry}
+        onCancel={extract.cancel}
+        onContinue={() => void finishExtract()}
+        onBack={() => {
+          extract.reset();
+          setStep("input");
+        }}
+      />
     );
   }
 
@@ -249,6 +338,28 @@ export function ImportFlow() {
 
   return (
     <div className="space-y-4">
+      <div role="tablist" aria-label="Nguồn" className="bg-muted grid grid-cols-3 gap-1 rounded-lg p-1">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            onClick={() => setTab(t.id)}
+            className={cn(
+              "flex min-h-11 items-center justify-center gap-1.5 rounded-md text-sm font-medium transition-colors md:min-h-9",
+              tab === t.id ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <t.icon className="size-4" />
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {tab === "image" && <ImageSource onStart={(jobs) => startExtract("image", jobs)} />}
+      {tab === "pdf" && <PdfSource onStart={(jobs) => startExtract("pdf", jobs)} />}
+      {tab === "text" && (
+        <TextTab>
       <div className="space-y-2">
         <Label htmlFor="text">Dán hoặc gõ từ vựng, mỗi dòng một từ</Label>
         <Textarea
@@ -288,8 +399,26 @@ export function ImportFlow() {
           Phân tích
         </Button>
       </div>
+      <details className="rounded-lg border p-3 text-sm">
+        <summary className="cursor-pointer font-medium">Dán cả một đoạn văn? Để AI lọc từ vựng</summary>
+        <div className="mt-3 space-y-3">
+          <p className="text-muted-foreground text-xs">
+            AI đọc đoạn văn ở ô trên và chọn ra các từ đáng học, kèm pinyin và nghĩa.
+          </p>
+          <ExtractModeSelect value={aiMode} onChange={setAiMode} />
+          <Button variant="outline" onClick={aiFilterText} disabled={!text.trim()}>
+            <SparklesIcon /> Để AI lọc từ vựng
+          </Button>
+        </div>
+      </details>
+        </TextTab>
+      )}
     </div>
   );
+}
+
+function TextTab({ children }: { children: React.ReactNode }) {
+  return <div className="space-y-4">{children}</div>;
 }
 
 /** Rows whose (edited) term repeats an earlier row: only the first one is saved. */

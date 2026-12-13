@@ -11,6 +11,7 @@ import { signOut } from "@/lib/auth/actions";
 import { requireOwner } from "@/lib/auth/session";
 import { AiSettings } from "./ai-settings";
 import { AiUsage } from "./ai-usage";
+import { StorageUsageCard } from "./storage-usage";
 import { StudySettingsForm } from "./study-settings-form";
 
 export const metadata: Metadata = { title: "Cài đặt" };
@@ -42,6 +43,7 @@ export default function SettingsPage() {
           <AiSection />
         </Suspense>
         <AiUsage />
+        <StorageUsageCard />
       </div>
     </>
   );

@@ -58,7 +58,7 @@ export type ImportInput = {
   /** Existing words that should get the source label. */
   existing: ExistingWord[];
   label: string | null;
-  kind: "manual" | "csv";
+  kind: "manual" | "csv" | "image" | "pdf";
 };
 
 /**
@@ -119,7 +119,12 @@ export async function importWords(sb: SupabaseClient, scheduler: Scheduler, inpu
     }
   }
 
-  return { added: inserted.length, addedIds: inserted.map((w) => w.id as string), tagged: input.existing.length };
+  return {
+    sourceId: source.id as string,
+    added: inserted.length,
+    addedIds: inserted.map((w) => w.id as string),
+    tagged: input.existing.length,
+  };
 }
 
 export type WordPatch = Partial<

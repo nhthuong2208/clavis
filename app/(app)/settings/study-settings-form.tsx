@@ -133,6 +133,22 @@ export function StudySettingsForm() {
               onChange={(v) => setSettings({ ...settings, autoEnrich: v })}
               label="Tự bổ sung AI sau khi nạp từ"
             />
+            <div className="space-y-1.5">
+              <Label htmlFor="keepSourceFiles">File gốc khi nạp từ ảnh / PDF</Label>
+              <NativeSelect
+                id="keepSourceFiles"
+                value={settings.keepSourceFiles}
+                onChange={(e) =>
+                  setSettings({ ...settings, keepSourceFiles: e.target.value as StudySettings["keepSourceFiles"] })
+                }
+              >
+                <option value="compressed">Lưu ảnh đã nén (mặc định)</option>
+                <option value="none">Không lưu file gốc sau khi nạp</option>
+              </NativeSelect>
+              <p className="text-muted-foreground text-xs">
+                PDF không bao giờ được lưu; nếu bật, chỉ lưu ảnh nén của các trang đã đọc bằng ảnh.
+              </p>
+            </div>
             <Button type="submit" disabled={saving}>
               {saving && <Loader2Icon className="animate-spin" />}
               Lưu

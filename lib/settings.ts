@@ -16,6 +16,8 @@ export const studySettingsSchema = z.object({
   enableChunk: z.boolean(),
   /** Queue AI enrichment for new words right after an import. */
   autoEnrich: z.boolean(),
+  /** PLAN §9.3: store compressed images of imported photos / PDF pages, or nothing. */
+  keepSourceFiles: z.enum(["compressed", "none"]),
 });
 
 export type StudySettings = z.infer<typeof studySettingsSchema>;
@@ -28,6 +30,7 @@ export const DEFAULT_STUDY_SETTINGS: StudySettings = {
   enableCloze: true,
   enableChunk: true,
   autoEnrich: true,
+  keepSourceFiles: "compressed",
 };
 
 export function enabledContextCardTypes(settings: StudySettings): ContextCardType[] {
