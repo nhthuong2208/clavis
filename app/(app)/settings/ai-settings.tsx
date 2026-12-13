@@ -68,6 +68,18 @@ export function AiSettings({ available }: { available: Record<AIProvider, boolea
     setTests((t) => ({ ...t, [provider]: result }));
   }
 
+  /** Routes every task to one provider (keeps a task's model if it already uses that provider). */
+  function applyToAllTasks(provider: AIProvider) {
+    if (!routing) return;
+    const model = AI_TASKS.map((t) => routing[t]).find((r) => r.provider === provider)?.model ?? MODEL_SUGGESTIONS[provider][0];
+    setRouting(
+      Object.fromEntries(
+        AI_TASKS.map((t) => [t, routing[t].provider === provider ? routing[t] : { provider, model }]),
+      ) as AIRouting,
+    );
+    toast.info(`Đã chọn ${PROVIDER_LABEL[provider]} cho mọi tác vụ — bấm Lưu để áp dụng.`);
+  }
+
   const anyKey = AI_PROVIDERS.some((p) => available[p]);
 
   return (
@@ -108,6 +120,9 @@ export function AiSettings({ available }: { available: Record<AIProvider, boolea
                           {t.ok ? `OK · ${(t.ms / 1000).toFixed(1)} giây` : t.error}
                         </span>
                       )}
+                      <Button variant="ghost" size="sm" onClick={() => applyToAllTasks(p)} disabled={!routing}>
+                        Dùng cho mọi tác vụ
+                      </Button>
                       <Button variant="outline" size="sm" onClick={() => test(p)} disabled={t === "running" || !routing}>
                         {t === "running" ? <Loader2Icon className="animate-spin" /> : <PlugZapIcon />}
                         Kiểm tra kết nối

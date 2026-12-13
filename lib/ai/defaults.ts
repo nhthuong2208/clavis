@@ -15,12 +15,12 @@ export const DEFAULT_AI_ROUTING: AIRouting = {
 };
 
 export const TASK_LABEL: Record<AITask, { name: string; hint: string }> = {
-  extract: { name: "Trích xuất", hint: "Đọc ảnh/PDF (cần vision) — Giai đoạn 4" },
+  extract: { name: "Trích xuất", hint: "Đọc ảnh/PDF, lọc từ trong văn bản (cần vision)" },
   enrich: { name: "Bổ sung từ", hint: "Pinyin, Hán Việt, cụm, ví dụ — chạy nhiều, nên rẻ" },
-  compare: { name: "Phân biệt từ", hint: "Từ dễ nhầm — cần model mạnh (Giai đoạn 5)" },
-  drill: { name: "Tạo câu luyện", hint: "Câu dịch Việt → Trung (Giai đoạn 5)" },
-  grade: { name: "Chấm câu dịch", hint: "Chỉ lỗi dịch từng chữ (Giai đoạn 5)" },
-  dialog: { name: "Hội thoại", hint: "Hội thoại tình huống (Giai đoạn 5)" },
+  compare: { name: "Phân biệt từ", hint: "Từ dễ nhầm, gợi ý nhóm từ kho — cần model mạnh" },
+  drill: { name: "Tạo câu luyện", hint: "Câu dịch Việt → Trung" },
+  grade: { name: "Chấm câu dịch", hint: "Chấm điểm, chỉ lỗi dịch từng chữ" },
+  dialog: { name: "Hội thoại", hint: "Hội thoại tình huống" },
 };
 
 export const PROVIDER_LABEL: Record<AIProvider, string> = {

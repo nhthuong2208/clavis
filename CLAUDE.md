@@ -3,7 +3,7 @@
 @AGENTS.md
 
 - Tên app: CLAVIS (Contextual Learning And Vocabulary In Spaced repetition). Repo/package: `clavis`.
-- Đọc PLAN.md trước khi làm. Chỉ làm giai đoạn được yêu cầu. Đã xong: Giai đoạn 1 (khung, dữ liệu, đăng nhập), Giai đoạn 2 (kho từ, nhập tay/CSV, ôn FSRS), Giai đoạn 3 (AI Router, `enrich`, thẻ cloze/chunk), Giai đoạn 4 (nạp từ ảnh/PDF, `extract`).
+- Đọc PLAN.md trước khi làm. Chỉ làm giai đoạn được yêu cầu. Đã xong: Giai đoạn 1 (khung, dữ liệu, đăng nhập), Giai đoạn 2 (kho từ, nhập tay/CSV, ôn FSRS), Giai đoạn 3 (AI Router, `enrich`, thẻ cloze/chunk), Giai đoạn 4 (nạp từ ảnh/PDF, `extract`), Giai đoạn 5 (trang Ngữ cảnh: `compare`, `drill`, `grade`, `dialog`).
 - UI và nội dung hiển thị bằng tiếng Việt; code, tên biến, comment, commit bằng tiếng Anh.
 - Package manager: **pnpm**. Trước khi báo xong chạy: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
 
@@ -41,6 +41,10 @@
 - `app/api/cron/*` — Vercel Cron (`vercel.json`); xác thực bằng `isAuthorizedCron` (`lib/cron/auth.ts`,
   header `Authorization: Bearer ${CRON_SECRET}`), không qua session nên được miễn trong `proxy.ts`.
   Truy vấn dùng `createServiceClient()` (`lib/supabase/admin.ts`, server-only).
+- `app/(app)/context/*` — trang Ngữ cảnh: `compare-tool` (bài phân biệt + 5 câu trắc nghiệm, "Gợi ý từ kho"),
+  `drill-tool` (5 câu Việt → Trung, chấm từng câu), `dialog-tool` (hội thoại + cụm hay). Mỗi kết quả tự lưu vào `notes`
+  (payload được validate lại bằng zod khi mở); `drill` cập nhật payload sau mỗi câu chấm. `AddToLibraryButton` thêm cụm
+  vào kho qua `importWords` (nhãn "Ngữ cảnh", tự xếp hàng bổ sung AI nếu bật).
 - `supabase/migrations/*.sql` — schema. Mọi thay đổi DB là một migration mới (không sửa migration đã chạy).
 
 ## Bảo mật & đăng nhập
@@ -83,6 +87,9 @@
 - Mọi output AI phải validate bằng zod; không render HTML từ output AI.
 - `extract`: `POST /api/ai/extract { mode: focus|all, text | image, label? }` (một ảnh hoặc một lô text mỗi request;
   body < 4 MB vì giới hạn Vercel) → trả `entries` đã chuẩn hoá. Lỗi `no_key`/`auth`/401 dừng cả lượt đọc.
+- Route AI mới: dùng `aiPostHandler(bodySchema, handler, failure)` (`lib/ai/route.ts`: 401/400/AIError sẵn);
+  phía client gọi bằng `callAI<T>(path, body)` (`lib/ai/client.ts`). `compare` nhận `{ words }` hoặc `{ suggest: true }`.
+  Từ đã biết cho prompt: `loadKnownWords` (`lib/ai/known-words.ts`).
 - `enrich`: `POST /api/ai/enrich { wordIds ≤ 8 }` → `lib/enrich/run.ts`. Hàng đợi chạy nền phía client
   (`components/enrich/enrich-queue.tsx`, `useEnrichQueue()`), từng lô một; dữ liệu reload khi `version` tăng.
   Quy tắc ghi: pinyin AI thắng nếu hợp lệ; nghĩa/Hán Việt/loại từ/cấp/lưu ý chỉ điền chỗ trống; contexts `source='ai'`

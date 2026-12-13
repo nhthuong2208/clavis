@@ -1,35 +1,13 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ENRICH_BATCH_SIZE, MAX_KNOWN_WORDS, enrichOutputSchema, enrichSystemPrompt, enrichUserPrompt } from "@/lib/ai/prompts/enrich";
+import { ENRICH_BATCH_SIZE, enrichOutputSchema, enrichSystemPrompt, enrichUserPrompt } from "@/lib/ai/prompts/enrich";
+import { loadKnownWords } from "@/lib/ai/known-words";
 import { runAI } from "@/lib/ai/router";
 import { unlockContextCards } from "@/lib/db/cards";
 import type { Word, WordContext } from "@/lib/db/types";
 import { enabledContextCardTypes, loadStudySettings } from "@/lib/settings";
 import { Scheduler } from "@/lib/srs/scheduler";
 import { buildEnrichUpdates } from "./apply";
-
-/** Up to MAX_KNOWN_WORDS terms the learner has already reviewed, shuffled. */
-async function loadKnownWords(sb: SupabaseClient, exclude: Set<string>) {
-  const { data, error } = await sb
-    .from("cards")
-    .select("words(term)")
-    .eq("card_type", "recognize")
-    .neq("fsrs->>state", 0)
-    .limit(1000);
-  if (error) throw error;
-  const terms = [
-    ...new Set(
-      ((data ?? []) as unknown as { words: { term: string } | null }[])
-        .map((r) => r.words?.term)
-        .filter((t): t is string => !!t && !exclude.has(t)),
-    ),
-  ];
-  for (let i = terms.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [terms[i], terms[j]] = [terms[j], terms[i]];
-  }
-  return terms.slice(0, MAX_KNOWN_WORDS);
-}
 
 /**
  * Enriches one batch of words with the `enrich` task and saves the result:
