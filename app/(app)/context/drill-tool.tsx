@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronLeftIcon, ChevronRightIcon, EyeIcon, Loader2Icon, Volume2Icon } from "lucide-react";
+import { BookOpenIcon, ChevronLeftIcon, ChevronRightIcon, EyeIcon, Loader2Icon, Volume2Icon } from "lucide-react";
 import { toast } from "sonner";
-import { z } from "zod";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -11,25 +10,18 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { useSupabase } from "@/hooks/use-supabase";
 import { callAI } from "@/lib/ai/client";
-import { drillOutputSchema, type DrillItem } from "@/lib/ai/prompts/drill";
-import { gradeOutputSchema, VERDICT_LABEL, type GradeResult } from "@/lib/ai/prompts/grade";
+import type { DrillItem } from "@/lib/ai/prompts/drill";
+import { VERDICT_LABEL, type GradeResult } from "@/lib/ai/prompts/grade";
+import { drillPayloadSchema as payloadSchema, type DrillPayload } from "@/lib/context/drill-payload";
 import { DRILL_SOURCES, DRILL_SOURCE_LABEL, type DrillSource } from "@/lib/context/drill";
 import { loadAllTags, loadDrillTargets } from "@/lib/db/drill-sources";
 import { createNote, getNote, updateNotePayload } from "@/lib/db/notes";
 import { errorMessage } from "@/lib/errors";
 import { speak } from "@/lib/speech";
 import { cn } from "@/lib/utils";
-import { AddToLibraryButton, useLibraryTerms } from "./add-to-library";
+import { AddAllToLibraryButton, AddToLibraryButton, useLibraryTerms, type LibraryItem } from "./add-to-library";
 import { AiWorking, SavedNotes } from "./saved-notes";
 
-const payloadSchema = z.object({
-  source: z.string(),
-  tag: z.string().optional(),
-  items: drillOutputSchema.shape.items,
-  answers: z.array(z.string().nullable()),
-  grades: z.array(gradeOutputSchema.nullable()),
-});
-type DrillPayload = z.infer<typeof payloadSchema>;
 
 /** PLAN §4.3b — Luyện dịch Việt → Trung (tasks `drill` + `grade`). */
 export function DrillTool() {
@@ -179,6 +171,7 @@ function DrillSession({
   const [index, setIndex] = useState(firstOpen === -1 ? 0 : firstOpen);
   const [draft, setDraft] = useState("");
   const [showHint, setShowHint] = useState(false);
+  const [showVocab, setShowVocab] = useState(false);
   const [grading, setGrading] = useState(false);
 
   const item = payload.items[index];
@@ -191,6 +184,7 @@ function DrillSession({
     setIndex(i);
     setDraft("");
     setShowHint(false);
+    setShowVocab(false);
   }
 
   async function submit() {
@@ -250,14 +244,24 @@ function DrillSession({
           Câu {index + 1}/{payload.items.length} · dịch sang tiếng Trung
         </p>
         <p className="text-xl font-semibold">{item.vi}</p>
-        {item.hint &&
-          (showHint || grade ? (
-            <p className="text-muted-foreground text-sm">💡 {item.hint}</p>
-          ) : (
-            <Button variant="ghost" size="sm" onClick={() => setShowHint(true)}>
-              <EyeIcon /> Xem gợi ý
-            </Button>
-          ))}
+        {!grade && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-1">
+              {item.hint && !showHint && (
+                <Button variant="ghost" size="sm" onClick={() => setShowHint(true)}>
+                  <EyeIcon /> Xem gợi ý
+                </Button>
+              )}
+              {item.vocab.length > 0 && !showVocab && (
+                <Button variant="ghost" size="sm" onClick={() => setShowVocab(true)}>
+                  <BookOpenIcon /> Từ vựng gợi ý ({item.vocab.length})
+                </Button>
+              )}
+            </div>
+            {showHint && item.hint && <p className="text-muted-foreground text-sm">💡 {item.hint}</p>}
+            {showVocab && <VocabList vocab={item.vocab} />}
+          </div>
+        )}
 
         {!grade ? (
           <div className="space-y-2">
@@ -278,7 +282,7 @@ function DrillSession({
             </Button>
           </div>
         ) : (
-          <GradeView answer={payload.answers[index] ?? ""} target={item.target} grade={grade} />
+          <GradeView answer={payload.answers[index] ?? ""} item={item} grade={grade} />
         )}
       </div>
 
@@ -306,8 +310,37 @@ const VERDICT_STYLE: Record<GradeResult["verdict"], string> = {
   wrong: "bg-red-500/15 text-red-800 dark:text-red-200",
 };
 
-function GradeView({ answer, target, grade }: { answer: string; target: string; grade: GradeResult }) {
-  const library = useLibraryTerms([grade.chunk_to_learn.zh]);
+function VocabList({ vocab }: { vocab: DrillPayload["items"][number]["vocab"] }) {
+  return (
+    <ul className="bg-muted/50 grid gap-x-4 gap-y-1 rounded-lg p-3 text-sm sm:grid-cols-2">
+      {vocab.map((v) => (
+        <li key={v.zh}>
+          <span className="text-muted-foreground">{v.vi}</span> →{" "}
+          <button type="button" onClick={() => speak(v.zh)} lang="zh" className="font-han text-base">
+            {v.zh}
+          </button>{" "}
+          <span className="text-primary text-xs">{v.py}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function GradeView({
+  answer,
+  item,
+  grade,
+}: {
+  answer: string;
+  item: DrillPayload["items"][number];
+  grade: GradeResult;
+}) {
+  const target = item.target;
+  const toLearn: LibraryItem[] = [
+    ...grade.chunks_to_learn.filter((c) => c.zh.trim()),
+    ...item.vocab.filter((v) => !grade.chunks_to_learn.some((c) => c.zh === v.zh)),
+  ];
+  const library = useLibraryTerms(toLearn.map((c) => c.zh));
   return (
     <div className="space-y-4 border-t pt-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -370,26 +403,36 @@ function GradeView({ answer, target, grade }: { answer: string; target: string; 
         )}
       </dl>
 
-      {grade.chunk_to_learn.zh && (
-        <div className="bg-muted/50 flex flex-wrap items-center gap-3 rounded-lg p-3">
-          <div className="min-w-0 flex-1">
-            <p className="text-muted-foreground text-xs">Cụm nên học</p>
-            <button type="button" onClick={() => speak(grade.chunk_to_learn.zh)} className="text-left">
-              <span lang="zh" className="font-han text-lg">
-                {grade.chunk_to_learn.zh}
-              </span>{" "}
-              <span className="text-primary text-sm">{grade.chunk_to_learn.py}</span>
-            </button>
-            <p className="text-sm">{grade.chunk_to_learn.vi}</p>
+      {item.hint && <p className="text-muted-foreground text-sm">💡 {item.hint}</p>}
+
+      {toLearn.length > 0 && (
+        <section className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-sm font-semibold">Từ và cụm nên học</h4>
+            <AddAllToLibraryButton items={toLearn} has={library.has} onAdded={library.markAdded} />
           </div>
-          <AddToLibraryButton
-            zh={grade.chunk_to_learn.zh}
-            py={grade.chunk_to_learn.py}
-            vi={grade.chunk_to_learn.vi}
-            inLibrary={library.has(grade.chunk_to_learn.zh)}
-            onAdded={library.markAdded}
-          />
-        </div>
+          <ul className="divide-y rounded-lg border">
+            {toLearn.map((c) => (
+              <li key={c.zh} className="flex items-center gap-3 px-3 py-2">
+                <button type="button" onClick={() => speak(c.zh)} className="min-w-0 flex-1 text-left">
+                  <span lang="zh" className="font-han text-lg">
+                    {c.zh}
+                  </span>{" "}
+                  <span className="text-primary text-sm">{c.py}</span>
+                  <span className="block text-sm">{c.vi}</span>
+                </button>
+                <AddToLibraryButton
+                  zh={c.zh}
+                  py={c.py}
+                  vi={c.vi}
+                  inLibrary={library.has(c.zh)}
+                  onAdded={library.markAdded}
+                  size="icon-sm"
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </div>
   );

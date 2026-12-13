@@ -10,7 +10,7 @@ export const gradeOutputSchema = z.object({
   natural: z.array(z.string()),
   natural_py: z.string(),
   issues: z.array(z.string()),
-  chunk_to_learn: z.object({ zh: z.string(), py: z.string(), vi: z.string() }),
+  chunks_to_learn: z.array(z.object({ zh: z.string(), py: z.string(), vi: z.string() })),
 });
 export type GradeResult = z.infer<typeof gradeOutputSchema>;
 
@@ -28,7 +28,7 @@ export function gradeSystemPrompt(level: string) {
 - "natural": 1–2 cách nói tự nhiên của người bản xứ.
 - "natural_py": pinyin của cách nói tự nhiên đầu tiên.
 - "issues": danh sách lỗi; ĐẶC BIỆT chỉ rõ chỗ "dịch từng chữ" từ tiếng Việt (trật tự từ, lượng từ, giới từ, bổ ngữ, từ thừa…). Để trống nếu không có lỗi.
-- "chunk_to_learn": một cụm nên học rút ra từ câu này ("zh", "py", "vi").
+- "chunks_to_learn": 2–5 cụm/từ nên học rút ra từ câu đúng tự nhiên ("zh", "py", "vi") — gồm cụm mục tiêu, những chỗ người học dùng sai hoặc bỏ trống, và các cụm hữu ích khác trong câu.
 Chấm có xét cụm mục tiêu: dùng cách khác nhưng đúng và tự nhiên vẫn được điểm cao, nhưng nhắc cụm mục tiêu. Chỉ trả JSON.`;
 }
 

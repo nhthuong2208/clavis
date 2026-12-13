@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckIcon, Loader2Icon, PlusIcon } from "lucide-react";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { CheckIcon, ListPlusIcon, Loader2Icon, PlusIcon } from "lucide-react";
 import { toast } from "sonner";
 import { useEnrichQueue } from "@/components/enrich/enrich-queue";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,32 @@ import { Scheduler } from "@/lib/srs/scheduler";
 
 /** Source label given to words added from the Context page. */
 export const CONTEXT_LABEL = "Ngữ cảnh";
+
+export type LibraryItem = { zh: string; py?: string | null; vi?: string | null };
+
+/** Adds new words (skipping blanks / duplicates); queues AI enrichment if enabled. Returns added terms. */
+async function addWords(sb: SupabaseClient, items: LibraryItem[], enqueue: (ids: string[]) => void) {
+  const byTerm = new Map<string, LibraryItem>();
+  for (const it of items) {
+    const term = normalizeTerm(it.zh);
+    if (term && !byTerm.has(term)) byTerm.set(term, it);
+  }
+  if (byTerm.size === 0) return [];
+  const settings = await loadStudySettings(sb);
+  const scheduler = await Scheduler.create(settings.retention);
+  const res = await importWords(sb, scheduler, {
+    newWords: [...byTerm].map(([term, it]) => ({
+      term,
+      reading: it.py?.trim() || toPinyin(term),
+      meaning_vi: it.vi?.trim() || null,
+    })),
+    existing: [],
+    label: CONTEXT_LABEL,
+    kind: "manual",
+  });
+  if (settings.autoEnrich) enqueue(res.addedIds);
+  return [...byTerm.keys()];
+}
 
 /** Which of `terms` are already in the library (normalised); updates when words are added here. */
 export function useLibraryTerms(terms: string[]) {
@@ -70,15 +97,7 @@ export function AddToLibraryButton({
   async function add() {
     setBusy(true);
     try {
-      const settings = await loadStudySettings(sb);
-      const scheduler = await Scheduler.create(settings.retention);
-      const res = await importWords(sb, scheduler, {
-        newWords: [{ term, reading: py?.trim() || toPinyin(term), meaning_vi: vi?.trim() || null }],
-        existing: [],
-        label: CONTEXT_LABEL,
-        kind: "manual",
-      });
-      if (settings.autoEnrich) enrichQueue.enqueue(res.addedIds);
+      await addWords(sb, [{ zh, py, vi }], enrichQueue.enqueue);
       toast.success(`Đã thêm ${term} vào kho.`);
       onAdded(term);
     } catch (e) {
@@ -99,6 +118,44 @@ export function AddToLibraryButton({
     >
       {busy ? <Loader2Icon className="animate-spin" /> : <PlusIcon />}
       {size === "sm" && "Thêm vào kho"}
+    </Button>
+  );
+}
+
+/** "Thêm tất cả vào kho" for the items not yet in the library. */
+export function AddAllToLibraryButton({
+  items,
+  has,
+  onAdded,
+}: {
+  items: LibraryItem[];
+  has: (term: string) => boolean;
+  onAdded: (term: string) => void;
+}) {
+  const sb = useSupabase();
+  const enrichQueue = useEnrichQueue();
+  const [busy, setBusy] = useState(false);
+  const missing = items.filter((it) => normalizeTerm(it.zh) && !has(it.zh));
+  const count = new Set(missing.map((it) => normalizeTerm(it.zh))).size;
+  if (count === 0) return null;
+
+  async function addAll() {
+    setBusy(true);
+    try {
+      const added = await addWords(sb, missing, enrichQueue.enqueue);
+      added.forEach(onAdded);
+      toast.success(`Đã thêm ${added.length} từ/cụm vào kho.`);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Button variant="outline" size="sm" onClick={addAll} disabled={busy}>
+      {busy ? <Loader2Icon className="animate-spin" /> : <ListPlusIcon />}
+      Thêm tất cả vào kho ({count})
     </Button>
   );
 }

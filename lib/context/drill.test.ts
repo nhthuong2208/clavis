@@ -29,3 +29,29 @@ describe("parseCompareWords", () => {
     expect(compareWordsError(["知道", "认识"])).toBeNull();
   });
 });
+
+import { dialogUserPrompt } from "@/lib/ai/prompts/dialog";
+import { drillPayloadSchema } from "./drill-payload";
+
+describe("drillPayloadSchema", () => {
+  const grade = { score: 80, verdict: "natural", corrected: "", natural: [], natural_py: "", issues: [] };
+  it("upgrades drills saved before vocab / chunks_to_learn existed", () => {
+    const parsed = drillPayloadSchema.parse({
+      source: "recent",
+      items: [{ vi: "câu", target: "注意安全", hint: "" }],
+      answers: ["注意安全"],
+      grades: [{ ...grade, chunk_to_learn: { zh: "注意安全", py: "zhùyì ānquán", vi: "chú ý an toàn" } }],
+    });
+    expect(parsed.items[0].vocab).toEqual([]);
+    expect(parsed.grades[0]?.chunks_to_learn).toEqual([{ zh: "注意安全", py: "zhùyì ānquán", vi: "chú ý an toàn" }]);
+  });
+});
+
+describe("dialogUserPrompt", () => {
+  it("lists earlier dialogues on the topic so the model avoids repeats", () => {
+    const text = dialogUserPrompt("Đi khám bệnh", ["医生"], [{ title: "Đau dạ dày", firstLine: "你哪儿不舒服？" }]);
+    expect(text).toContain("KHÁC");
+    expect(text).toContain("Đau dạ dày (mở đầu: 你哪儿不舒服？)");
+    expect(dialogUserPrompt("Đi khám bệnh", [])).not.toContain("KHÁC");
+  });
+});

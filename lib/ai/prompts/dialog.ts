@@ -29,9 +29,17 @@ export function dialogSystemPrompt(level: string) {
 Chỉ trả JSON.`;
 }
 
-export function dialogUserPrompt(topic: string, knownWords: string[]) {
+/** Earlier dialogues on the same topic: title + first line, so the model writes a different one. */
+export type PreviousDialog = { title: string; firstLine: string | null };
+
+export function dialogUserPrompt(topic: string, knownWords: string[], previous: PreviousDialog[] = []) {
   return [
     `Chủ đề: ${topic}`,
+    previous.length > 0
+      ? `Người học đã có các hội thoại sau cùng chủ đề. Hãy viết một tình huống KHÁC hẳn (bối cảnh, nhân vật, vấn đề, diễn biến và các cụm chính khác), không lặp lại:\n${previous
+          .map((p) => `- ${p.title}${p.firstLine ? ` (mở đầu: ${p.firstLine})` : ""}`)
+          .join("\n")}`
+      : "",
     knownWords.length > 0 ? `Các từ người học đã biết: ${knownWords.join("、")}` : "",
   ]
     .filter(Boolean)
