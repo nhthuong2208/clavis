@@ -1,6 +1,7 @@
 import "server-only";
 import { AIError, type ProviderAdapter } from "../types";
 import { statusError } from "./openai";
+import { fetchWithRetry } from "./retry";
 import { readError, withSchemaHint } from "./schema-hint";
 
 /** Gemini generateContent over fetch, JSON mime type; schema is described in the prompt. */
@@ -18,7 +19,7 @@ export function geminiAdapter(apiKey: string): ProviderAdapter {
 
     let res: Response;
     try {
-      res = await fetch(
+      res = await fetchWithRetry(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
         {
           method: "POST",
@@ -28,7 +29,6 @@ export function geminiAdapter(apiKey: string): ProviderAdapter {
             contents,
             generationConfig: { responseMimeType: "application/json", maxOutputTokens: maxTokens },
           }),
-          signal: AbortSignal.timeout(120_000),
         },
       );
     } catch (e) {

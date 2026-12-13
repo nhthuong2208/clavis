@@ -1,5 +1,6 @@
 import "server-only";
 import { AIError, type ProviderAdapter } from "../types";
+import { fetchWithRetry } from "./retry";
 import { readError, withSchemaHint } from "./schema-hint";
 
 /** OpenAI Chat Completions over fetch, JSON mode; schema is described in the prompt. */
@@ -25,7 +26,7 @@ export function openaiAdapter(apiKey: string): ProviderAdapter {
 
     let res: Response;
     try {
-      res = await fetch("https://api.openai.com/v1/chat/completions", {
+      res = await fetchWithRetry("https://api.openai.com/v1/chat/completions", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
         body: JSON.stringify({
@@ -34,7 +35,6 @@ export function openaiAdapter(apiKey: string): ProviderAdapter {
           response_format: { type: "json_object" },
           max_completion_tokens: maxTokens,
         }),
-        signal: AbortSignal.timeout(120_000),
       });
     } catch (e) {
       throw new AIError(`Không kết nối được OpenAI: ${e instanceof Error ? e.message : e}`, "provider_error");
@@ -59,6 +59,12 @@ export function statusError(provider: string, status: number, message: string) {
   if (status === 401 || status === 403) return new AIError(`API key ${provider} không hợp lệ hoặc không có quyền.`, "auth");
   if (status === 404) return new AIError(`Không tìm thấy model (${provider}): ${message}`, "bad_request");
   if (status === 429) return new AIError(`${provider} đang giới hạn tốc độ hoặc hết hạn mức (429).`, "rate_limited");
+  if (status === 503 || status === 502 || status === 504) {
+    return new AIError(
+      `${provider} đang quá tải (${status}), đã tự thử lại nhưng chưa được. Thử lại sau ít phút, hoặc đổi sang model khác trong Cài đặt.`,
+      "rate_limited",
+    );
+  }
   if (status === 400) return new AIError(`${provider} từ chối request: ${message}`, "bad_request");
   return new AIError(`Lỗi từ ${provider} (${status}): ${message}`, "provider_error");
 }
