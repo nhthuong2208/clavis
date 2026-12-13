@@ -1,5 +1,4 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { DRILL_SIZE } from "@/lib/ai/prompts/drill";
 import { pickDrillTargets, shuffle, type DrillSource } from "@/lib/context/drill";
 import { fetchContexts } from "./words";
 
@@ -40,7 +39,7 @@ async function candidateWordIds(sb: SupabaseClient, source: DrillSource, tag?: s
 }
 
 /** Chooses the words for one drill from the selected source. */
-export async function loadDrillTargets(sb: SupabaseClient, source: DrillSource, tag?: string) {
+export async function loadDrillTargets(sb: SupabaseClient, source: DrillSource, count: number, tag?: string) {
   const ids = shuffle([...new Set(await candidateWordIds(sb, source, tag))]).slice(0, POOL);
   if (ids.length === 0) return [];
   const { data, error } = await sb.from("words").select("id, term, meaning_vi").in("id", ids);
@@ -54,7 +53,7 @@ export async function loadDrillTargets(sb: SupabaseClient, source: DrillSource, 
         .filter((c) => c.word_id === w.id && c.kind === "chunk")
         .map((c) => ({ zh: c.text, vi: c.translation_vi })),
     })),
-    DRILL_SIZE,
+    count,
   );
 }
 

@@ -7,8 +7,7 @@ export const gradeOutputSchema = z.object({
   score: z.number().int(),
   verdict: z.enum(GRADE_VERDICTS),
   corrected: z.string(),
-  natural: z.array(z.string()),
-  natural_py: z.string(),
+  natural: z.array(z.object({ zh: z.string(), py: z.string() })),
   issues: z.array(z.string()),
   chunks_to_learn: z.array(z.object({ zh: z.string(), py: z.string(), vi: z.string() })),
 });
@@ -25,8 +24,7 @@ export function gradeSystemPrompt(level: string) {
 - "score": 0–100.
 - "verdict": "natural" (người bản xứ nói vậy), "understandable" (hiểu được nhưng chưa tự nhiên/có lỗi nhỏ), "wrong" (sai nghĩa hoặc sai ngữ pháp nặng).
 - "corrected": câu đã sửa, GIỮ SÁT ý và cách diễn đạt của người học, chỉ sửa chỗ sai (nếu câu đã đúng thì chép lại).
-- "natural": 1–2 cách nói tự nhiên của người bản xứ.
-- "natural_py": pinyin của cách nói tự nhiên đầu tiên.
+- "natural": 1–2 cách nói tự nhiên của người bản xứ, MỖI câu có "zh" và "py" (pinyin có dấu, tách theo từ).
 - "issues": danh sách lỗi; ĐẶC BIỆT chỉ rõ chỗ "dịch từng chữ" từ tiếng Việt (trật tự từ, lượng từ, giới từ, bổ ngữ, từ thừa…). Để trống nếu không có lỗi.
 - "chunks_to_learn": 2–5 cụm/từ nên học rút ra từ câu đúng tự nhiên ("zh", "py", "vi") — gồm cụm mục tiêu, những chỗ người học dùng sai hoặc bỏ trống, và các cụm hữu ích khác trong câu.
 Chấm có xét cụm mục tiêu: dùng cách khác nhưng đúng và tự nhiên vẫn được điểm cao, nhưng nhắc cụm mục tiêu. Chỉ trả JSON.`;

@@ -10,13 +10,14 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { useSupabase } from "@/hooks/use-supabase";
 import { callAI } from "@/lib/ai/client";
-import type { DrillItem } from "@/lib/ai/prompts/drill";
+import { DEFAULT_DRILL_COUNT, DRILL_COUNTS, type DrillItem } from "@/lib/ai/prompts/drill";
 import { VERDICT_LABEL, type GradeResult } from "@/lib/ai/prompts/grade";
 import { drillPayloadSchema as payloadSchema, type DrillPayload } from "@/lib/context/drill-payload";
-import { DRILL_SOURCES, DRILL_SOURCE_LABEL, type DrillSource } from "@/lib/context/drill";
+import { DRILL_SOURCES, DRILL_SOURCE_LABEL, displayDrillTitle, drillTitle, type DrillSource } from "@/lib/context/drill";
 import { loadAllTags, loadDrillTargets } from "@/lib/db/drill-sources";
 import { createNote, getNote, updateNotePayload } from "@/lib/db/notes";
 import { errorMessage } from "@/lib/errors";
+import { toPinyin } from "@/lib/lang/zh";
 import { speak } from "@/lib/speech";
 import { cn } from "@/lib/utils";
 import { AddAllToLibraryButton, AddToLibraryButton, useLibraryTerms, type LibraryItem } from "./add-to-library";
@@ -29,6 +30,7 @@ export function DrillTool() {
   const [source, setSource] = useState<DrillSource>("recent");
   const [tags, setTags] = useState<string[]>([]);
   const [tag, setTag] = useState("");
+  const [count, setCount] = useState<number>(DEFAULT_DRILL_COUNT);
   const [busy, setBusy] = useState(false);
   const [session, setSession] = useState<{ id: string | null; payload: DrillPayload } | null>(null);
   const [version, setVersion] = useState(0);
@@ -47,7 +49,7 @@ export function DrillTool() {
     setBusy(true);
     setSession(null);
     try {
-      const targets = await loadDrillTargets(sb, source, source === "tag" ? tag : undefined);
+      const targets = await loadDrillTargets(sb, source, count, source === "tag" ? tag : undefined);
       if (targets.length === 0) {
         toast.error(
           source === "recent"
@@ -58,7 +60,7 @@ export function DrillTool() {
         );
         return;
       }
-      const { items } = await callAI<{ items: DrillItem[] }>("/api/ai/drill", { targets });
+      const { items } = await callAI<{ items: DrillItem[] }>("/api/ai/drill", { targets, count });
       if (items.length === 0) throw new Error("AI không tạo được câu nào, hãy thử lại.");
       const payload: DrillPayload = {
         source,
@@ -67,7 +69,7 @@ export function DrillTool() {
         answers: items.map(() => null),
         grades: items.map(() => null),
       };
-      const title = `Luyện dịch · ${items.map((i) => i.target).join("、")}`;
+      const title = drillTitle(source, source === "tag" ? tag : undefined, items[0].vi);
       let id: string | null = null;
       try {
         id = (await createNote(sb, "drill", title.slice(0, 120), payload)).id;
@@ -99,7 +101,17 @@ export function DrillTool() {
     <div className="space-y-6">
       {!session && (
         <div className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="drill-count">Số câu</Label>
+              <NativeSelect id="drill-count" value={count} onChange={(e) => setCount(Number(e.target.value))}>
+                {DRILL_COUNTS.map((n) => (
+                  <option key={n} value={n}>
+                    {n} câu
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
             <div className="space-y-1.5">
               <Label htmlFor="drill-source">Lấy từ để luyện</Label>
               <NativeSelect id="drill-source" value={source} onChange={(e) => setSource(e.target.value as DrillSource)}>
@@ -125,12 +137,12 @@ export function DrillTool() {
             )}
           </div>
           <p className="text-muted-foreground text-xs">
-            AI viết 5 câu tiếng Việt, mỗi câu nhắm tới một cụm của từ đã chọn. Bạn gõ câu tiếng Trung (hoặc dùng bàn phím
+            AI viết {count} câu tiếng Việt, mỗi câu nhắm tới một cụm của từ đã chọn. Bạn gõ câu tiếng Trung (hoặc dùng bàn phím
             giọng nói của điện thoại) rồi AI chấm và chỉ ra chỗ “dịch từng chữ”.
           </p>
           <Button onClick={start} disabled={busy || (source === "tag" && !tag)}>
             {busy && <Loader2Icon className="animate-spin" />}
-            Tạo 5 câu luyện dịch
+            Tạo {count} câu luyện dịch
           </Button>
         </div>
       )}
@@ -148,6 +160,7 @@ export function DrillTool() {
       <SavedNotes
         kind="drill"
         version={version}
+        displayTitle={displayDrillTitle}
         activeId={session?.id}
         onOpen={open}
         onDeleted={(id) => session?.id === id && setSession(null)}
@@ -213,8 +226,8 @@ function DrillSession({
 
   return (
     <section className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex gap-1.5" aria-label="Tiến độ">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex flex-wrap gap-1.5" aria-label="Tiến độ">
           {payload.items.map((_, i) => {
             const g = payload.grades[i];
             return (
@@ -375,14 +388,12 @@ function GradeView({
           <div>
             <dt className="text-muted-foreground text-xs">Người bản xứ nói</dt>
             {grade.natural.map((n, i) => (
-              <dd key={i} className="flex items-start gap-1">
-                <button type="button" onClick={() => speak(n)} className="text-left">
-                  <span lang="zh" className="font-han text-base">
-                    {n}
+              <dd key={i} className="mt-1 flex items-start gap-1.5">
+                <button type="button" onClick={() => speak(n.zh)} className="min-w-0 text-left">
+                  <span lang="zh" className="font-han block text-base leading-snug">
+                    {n.zh}
                   </span>
-                  {i === 0 && grade.natural_py && (
-                    <span className="text-muted-foreground block text-xs">{grade.natural_py}</span>
-                  )}
+                  <span className="text-primary mt-0.5 block text-xs leading-snug">{n.py || toPinyin(n.zh)}</span>
                 </button>
                 <Volume2Icon className="text-muted-foreground mt-1 size-4 shrink-0" />
               </dd>

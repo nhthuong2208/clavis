@@ -27,8 +27,11 @@ export function SavedNotes({
   activeId,
   onOpen,
   onDeleted,
+  displayTitle,
 }: {
   kind: NoteKind;
+  /** Optional formatter for the title shown in the list. */
+  displayTitle?: (title: string | null) => string;
   version: number;
   activeId?: string | null;
   onOpen: (id: string) => void;
@@ -75,7 +78,7 @@ export function SavedNotes({
               className={`hover:bg-muted/50 min-h-11 flex-1 px-3 py-2 text-left text-sm ${activeId === n.id ? "font-semibold" : ""}`}
             >
               <span lang="zh" className="block truncate">
-                {n.title || "(không tên)"}
+                {(displayTitle ? displayTitle(n.title) : n.title) || "(không tên)"}
               </span>
               <span className="text-muted-foreground block text-xs">
                 {new Date(n.created_at).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}
@@ -91,7 +94,9 @@ export function SavedNotes({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Xoá bài đã lưu?</AlertDialogTitle>
-            <AlertDialogDescription>{confirm?.title}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {confirm && (displayTitle ? displayTitle(confirm.title) : confirm.title)}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Huỷ</AlertDialogCancel>

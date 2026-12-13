@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compareWordsError, parseCompareWords } from "./compare-input";
-import { pickDrillTargets } from "./drill";
+import { displayDrillTitle, drillTitle, pickDrillTargets } from "./drill";
 
 describe("pickDrillTargets", () => {
   const c = (term: string, chunks = 0) => ({
@@ -34,7 +34,14 @@ import { dialogUserPrompt } from "@/lib/ai/prompts/dialog";
 import { drillPayloadSchema } from "./drill-payload";
 
 describe("drillPayloadSchema", () => {
-  const grade = { score: 80, verdict: "natural", corrected: "", natural: [], natural_py: "", issues: [] };
+  const grade = {
+    score: 80,
+    verdict: "natural",
+    corrected: "",
+    natural: ["我的能力有限。", "这件事我无能为力。"],
+    natural_py: "wǒ de nénglì yǒuxiàn.",
+    issues: [],
+  };
   it("upgrades drills saved before vocab / chunks_to_learn existed", () => {
     const parsed = drillPayloadSchema.parse({
       source: "recent",
@@ -44,6 +51,10 @@ describe("drillPayloadSchema", () => {
     });
     expect(parsed.items[0].vocab).toEqual([]);
     expect(parsed.grades[0]?.chunks_to_learn).toEqual([{ zh: "注意安全", py: "zhùyì ānquán", vi: "chú ý an toàn" }]);
+    const natural = parsed.grades[0]!.natural;
+    expect(natural[0]).toEqual({ zh: "我的能力有限。", py: "wǒ de nénglì yǒuxiàn." });
+    expect(natural[1].zh).toBe("这件事我无能为力。");
+    expect(natural[1].py).toMatch(/wú néng wéi lì/);
   });
 });
 
@@ -53,5 +64,19 @@ describe("dialogUserPrompt", () => {
     expect(text).toContain("KHÁC");
     expect(text).toContain("Đau dạ dày (mở đầu: 你哪儿不舒服？)");
     expect(dialogUserPrompt("Đi khám bệnh", [])).not.toContain("KHÁC");
+  });
+});
+
+describe("drill titles", () => {
+  it("never contain the target chunks", () => {
+    const t = drillTitle("recent", undefined, "Khả năng của tôi có hạn, việc này e rằng không giúp được anh rồi.");
+    expect(t).toMatch(/^Luyện dịch · Vừa ôn 3 ngày gần đây · “Khả năng/);
+    expect(t).not.toMatch(/\p{Script=Han}/u);
+    expect(drillTitle("tag", "Bài 12", "Câu.")).toContain("Nhãn “Bài 12”");
+  });
+
+  it("hides old titles that listed the targets", () => {
+    expect(displayDrillTitle("Luyện dịch · 能力有限、感到吃惊")).toBe("Luyện dịch (bài cũ)");
+    expect(displayDrillTitle("Luyện dịch · Ngẫu nhiên · “Tôi muốn…”")).toBe("Luyện dịch · Ngẫu nhiên · “Tôi muốn…”");
   });
 });

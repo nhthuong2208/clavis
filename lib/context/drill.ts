@@ -33,3 +33,18 @@ export function pickDrillTargets(candidates: DrillCandidate[], n: number, random
   const without = shuffled.filter((c) => c.chunks.length === 0);
   return [...withChunks, ...without].slice(0, n).map((c) => ({ ...c, chunks: c.chunks.slice(0, 4) }));
 }
+
+const HAN = /\p{Script=Han}/u;
+
+/** Title of a saved drill: source + first Vietnamese sentence — never the target chunks (they are the answers). */
+export function drillTitle(source: DrillSource, tag: string | undefined, firstSentence: string) {
+  const from = source === "tag" && tag ? `Nhãn “${tag}”` : DRILL_SOURCE_LABEL[source];
+  const sentence = firstSentence.length > 60 ? `${firstSentence.slice(0, 57)}…` : firstSentence;
+  return `Luyện dịch · ${from} · “${sentence}”`;
+}
+
+/** Older drills were titled with their target chunks: hide those so the list doesn't give answers away. */
+export function displayDrillTitle(title: string | null) {
+  if (!title) return "Luyện dịch";
+  return HAN.test(title) && title.startsWith("Luyện dịch · ") && !title.includes("“") ? "Luyện dịch (bài cũ)" : title;
+}
