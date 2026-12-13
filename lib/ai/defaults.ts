@@ -33,14 +33,15 @@ export const PROVIDER_LABEL: Record<AIProvider, string> = {
 export const MODEL_SUGGESTIONS: Record<AIProvider, string[]> = {
   anthropic: ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"],
   openai: ["gpt-5-mini", "gpt-5"],
-  gemini: ["gemini-2.5-flash", "gemini-2.5-pro"],
+  // gemini-2.5-* is closed to new API users (Dec 2026); Google suggests gemini-3.5-flash-lite.
+  gemini: ["gemini-3.5-flash-lite"],
 };
 
 /** Cheap model used by "Kiểm tra kết nối" when no task routes to that provider. */
 export const TEST_MODEL: Record<AIProvider, string> = {
   anthropic: "claude-haiku-5-5",
   openai: "gpt-5-mini",
-  gemini: "gemini-2.5-flash",
+  gemini: "gemini-3.5-flash-lite",
 };
 
 const routeSchema = z.object({
