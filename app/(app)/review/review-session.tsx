@@ -387,6 +387,7 @@ function WordBack({ item, contexts, hideTerm }: { item: ReviewItem; contexts: Wo
                 <span lang="zh" className="font-han block">
                   {c.text}
                 </span>
+                {c.reading && <span className="text-primary block text-xs">{c.reading}</span>}
                 {c.translation_vi && <span className="text-muted-foreground block text-xs">{c.translation_vi}</span>}
               </button>
             </li>
