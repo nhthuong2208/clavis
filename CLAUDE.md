@@ -3,7 +3,8 @@
 @AGENTS.md
 
 - Tên app: CLAVIS (Contextual Learning And Vocabulary In Spaced repetition). Repo/package: `clavis`.
-- Đọc PLAN.md trước khi làm. Chỉ làm giai đoạn được yêu cầu. Đã xong: Giai đoạn 1 (khung, dữ liệu, đăng nhập), Giai đoạn 2 (kho từ, nhập tay/CSV, ôn FSRS), Giai đoạn 3 (AI Router, `enrich`, thẻ cloze/chunk), Giai đoạn 4 (nạp từ ảnh/PDF, `extract`), Giai đoạn 5 (trang Ngữ cảnh: `compare`, `drill`, `grade`, `dialog`), Giai đoạn 6 (thống kê, PWA offline, backup/xuất nhập, thẻ listen, tối ưu FSRS, LanguagePack). Đã xong toàn bộ PLAN.
+- Đọc PLAN.md trước khi làm. Chỉ làm giai đoạn được yêu cầu. Đã xong: Giai đoạn 1 (khung, dữ liệu, đăng nhập), Giai đoạn 2 (kho từ, nhập tay/CSV, ôn FSRS), Giai đoạn 3 (AI Router, `enrich`, thẻ cloze/chunk), Giai đoạn 4 (nạp từ ảnh/PDF, `extract`), Giai đoạn 5 (trang Ngữ cảnh: `compare`, `drill`, `grade`, `dialog`), Giai đoạn 6 (thống kê, PWA offline, backup/xuất nhập, thẻ listen, tối ưu FSRS, LanguagePack), Giai đoạn 7
+  (kho từ HSK 3.0 dựng sẵn, PLAN §10).
 - UI và nội dung hiển thị bằng tiếng Việt; code, tên biến, comment, commit bằng tiếng Anh.
 - Package manager: **pnpm**. Trước khi báo xong chạy: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
 
@@ -121,6 +122,29 @@
 - Ngôn ngữ: interface `LanguagePack` (`lib/lang/types.ts`), `zhPack` trong `lib/lang/zh.ts`, registry
   `getLanguagePack` (`lib/lang/index.ts`). Code hiện tại vẫn gọi trực tiếp hàm của `zh.ts`; khi thêm ngôn ngữ thứ hai,
   chuyển các chỗ chuẩn hoá/pinyin/tìm kiếm sang `getLanguagePack(word.language)`.
+
+## Giai đoạn 7: kho từ HSK 3.0 (PLAN §10)
+- Dữ liệu: `data/hsk/hsk30-2025.csv` (ofou/hsk, MIT; `SOURCE.md`). `lib/hsk/parse.ts` đọc CSV (bỏ số đồng hình `本1`,
+  cấp chính = cấp đầu trong `一级（四级）`), `groupHskRows` gộp theo term (10.896 dòng; cấp/số nhỏ nhất; cách đọc khác
+  ở `extra.readings`, `a/b` ở `extra.variants`, mọi mục ở `extra.hsk_entries`). `pnpm seed:hsk` (`scripts/seed-hsk.ts`,
+  tsx, service role từ `.env.local`) dùng `planSeed` (`lib/hsk/seed.ts`): idempotent, không đụng status/nghĩa/ghi chú.
+- Cột mới của `words`: `status` (`catalog|learning|known|ignored`, mặc định `learning`), `hsk_level` (`'1'..'6'|'7-9'`,
+  null = ngoài HSK), `hsk_order` (1..11000; tăng dần theo cấp nên lộ trình chỉ cần `hsk_order <= HSK_LAST_ORDER[cấp]`).
+- **Mọi** truy vấn cho ôn tập/thống kê/AI theo kho phải lọc `status in ACTIVE_STATUSES` (learning, known)
+  (`lib/srs/status-change.ts`); với cards dùng `words!inner(...)` + `.in("words.status", ACTIVE_STATUSES)`.
+- Đổi trạng thái chỉ qua `changeWordStatus` / `undoStatusChange` (`lib/db/word-status.ts`, kế hoạch thuần
+  `planStatusChange`): learning → tạo `recognize` mới; known → `recognize` + `recall` như đã ôn Easy, hạn 14–28 ngày
+  (khác ngày nhau), cờ `fsrs.seeded` (ts-fsrs tự bỏ ở lượt ôn thật đầu tiên; `unlockContextCards` bỏ qua thẻ seeded,
+  `saveReview` mở cloze/chunk ở lượt ôn thật đầu tiên); catalog/ignored → `suspended = true`. UI dùng
+  `useStatusChange` (toast + Hoàn tác).
+- Từ mới theo lộ trình: cài đặt `newWordSource`, `hskLevel`; `loadReviewSession(..., { promoteWith: scheduler })`
+  (chỉ trang Ôn tập) chuyển từ `catalog → learning` khi thiếu từ tự nạp (`pickRoadmapWords`, ưu tiên từ "Không biết"
+  ở settings key `hsk`: `{ triage, priority }`). Không truyền `promoteWith` thì chỉ đếm (`roadmapPending`).
+- AI tiết kiệm: từ HSK chỉ `enrich` khi vào học (≤ 40 từ một lần, hoặc khi hiện trong phiên ôn); task `gloss`
+  (`/api/ai/gloss`, lô 50, chỉ điền nghĩa + Hán Việt còn trống) cho thẻ Cài đặt "Dịch nghĩa cho toàn bộ danh sách HSK".
+- Nạp từ: `findExistingWords` trả `status`; từ `catalog/ignored` → `importWords({ promote })` (không tạo dòng mới).
+- Trang `/hsk` (tiến độ từng cấp), `/hsk/[level]` (danh sách, đánh dấu cả cấp), `/hsk/[level]/triage` (lướt nhanh).
+  Test DB dùng `lib/test/fake-supabase.ts` (giả lập query builder trong bộ nhớ).
 
 ## Ôn tập (PLAN §4.2)
 - Ngày học bắt đầu lúc 04:00 giờ máy (`lib/srs/day.ts`). Mỗi từ tối đa 1 thẻ/ngày (bury siblings).

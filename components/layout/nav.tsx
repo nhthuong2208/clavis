@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { MAIN_NAV, SETTINGS_NAV, isActive } from "./nav-items";
+import { EXTRA_NAV, MAIN_NAV, SETTINGS_NAV, isActive } from "./nav-items";
 
-/** Desktop sidebar links (all 6 sections). */
+/** Desktop sidebar links (all sections). */
 export function SidebarNav() {
   const pathname = usePathname();
   return (
     <nav aria-label="Điều hướng chính" className="flex flex-col gap-1">
-      {[...MAIN_NAV, SETTINGS_NAV].map(({ href, label, icon: Icon }) => {
+      {[...MAIN_NAV, ...EXTRA_NAV, SETTINGS_NAV].map(({ href, label, icon: Icon }) => {
         const active = isActive(pathname, href);
         return (
           <Link

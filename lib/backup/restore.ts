@@ -31,13 +31,16 @@ const time = (v: unknown) => new Date(str(v)).getTime();
  * - a card whose (word, type) exists under another id is mapped onto it, its state replaced;
  * - review logs already present (same card + time) are skipped; new ones get fresh ids.
  * Everything else is upserted by primary key, so restoring into the same project is idempotent.
+ * Words from backups made before Phase 7 (no `status`) are restored as `learning`, so a word that
+ * the HSK seed created as `catalog` becomes a studied word again together with its cards.
  */
 export function planRestore(backup: Pick<BackupFile, "tables">, existing: ExistingIndex): RestorePlan {
   const t = backup.tables;
   const wordByTerm = new Map(existing.words.map((w) => [`${w.language}\u0000${w.term}`, w.id]));
   const wordIdMap = new Map<string, string>();
   const words: Row[] = [];
-  for (const w of t.words) {
+  for (let w of t.words) {
+    if (!("status" in w)) w = { ...w, status: "learning" };
     const key = `${str(w.language || "zh")}\u0000${str(w.term)}`;
     const current = wordByTerm.get(key);
     if (current && current !== w.id) {

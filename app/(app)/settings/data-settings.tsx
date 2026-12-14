@@ -22,6 +22,7 @@ import { backupCounts, backupFileName, backupFileSchema, exportAll, type BackupF
 import { restoreBackup } from "@/lib/backup/restore";
 import type { Word, WordContext } from "@/lib/db/types";
 import { fetchAllRows, fetchAllWords } from "@/lib/db/words";
+import { isActiveStatus } from "@/lib/srs/status-change";
 import { downloadBlob, readJsonFile } from "@/lib/download";
 import { errorMessage } from "@/lib/errors";
 
@@ -113,9 +114,11 @@ export function DataSettings() {
         fetchAllWords(sb),
         fetchAllRows<WordContext>((f, to) => sb.from("contexts").select("*").order("id").range(f, to)),
       ]);
-      const csv = toAnkiCsv(words as Word[], contexts);
+      // Only words being studied; the untouched HSK catalog is not exported (PLAN §10.4).
+      const studied = (words as Word[]).filter((w) => isActiveStatus(w.status));
+      const csv = toAnkiCsv(studied, contexts);
       downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), `clavis-anki-${new Date().toISOString().slice(0, 10)}.csv`);
-      toast.success(`Đã xuất ${words.length} từ. Trong Anki: File → Import, chọn file này.`);
+      toast.success(`Đã xuất ${studied.length} từ. Trong Anki: File → Import, chọn file này.`);
     });
 
   async function prepareRestore(blob: Blob, source: string) {

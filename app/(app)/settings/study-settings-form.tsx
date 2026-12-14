@@ -9,6 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { HSK_LEVELS, hskLabel, type HskLevel } from "@/lib/hsk/levels";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSupabase } from "@/hooks/use-supabase";
 import { errorMessage } from "@/lib/errors";
@@ -17,6 +18,9 @@ import { Scheduler } from "@/lib/srs/scheduler";
 import {
   enabledContextCardTypes,
   RETENTION_OPTIONS,
+  NEW_WORD_SOURCES,
+  NEW_WORD_SOURCE_LABEL,
+  type NewWordSource,
   loadStudySettings,
   saveStudySettings,
   studySettingsSchema,
@@ -113,6 +117,40 @@ export function StudySettingsForm() {
                   onChange={(e) => setSettings({ ...settings, maxReviewsPerDay: e.target.valueAsNumber })}
                 />
               </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-[1fr_10rem]">
+              <div className="space-y-1.5">
+                <Label htmlFor="newWordSource">Nguồn từ mới</Label>
+                <NativeSelect
+                  id="newWordSource"
+                  value={settings.newWordSource}
+                  onChange={(e) => setSettings({ ...settings, newWordSource: e.target.value as NewWordSource })}
+                >
+                  {NEW_WORD_SOURCES.map((s) => (
+                    <option key={s} value={s}>
+                      {NEW_WORD_SOURCE_LABEL[s]}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="hskLevel">Cấp đang học</Label>
+                <NativeSelect
+                  id="hskLevel"
+                  value={settings.hskLevel}
+                  onChange={(e) => setSettings({ ...settings, hskLevel: e.target.value as HskLevel })}
+                >
+                  {HSK_LEVELS.map((l) => (
+                    <option key={l} value={l}>
+                      {hskLabel(l)}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+              <p className="text-muted-foreground text-xs sm:col-span-2">
+                Lộ trình HSK lấy từ chưa học theo thứ tự đề cương: các cấp thấp hơn còn sót trước, rồi tới cấp đang học.
+                Từ được lấy chuyển sang “Đang học” và được AI bổ sung khi xuất hiện lúc ôn.
+              </p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="retention">Mức ghi nhớ mong muốn (retention)</Label>

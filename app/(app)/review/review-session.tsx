@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useEnrichQueue } from "@/components/enrich/enrich-queue";
 import { useSupabase } from "@/hooks/use-supabase";
 import {
   loadReviewSession,
@@ -60,6 +61,11 @@ const GRADE_UI: Record<Grade, { label: string; className: string }> = {
 
 export function ReviewSession() {
   const sb = useSupabase();
+  const { enqueue: enqueueEnrich } = useEnrichQueue();
+  const enqueueRef = useRef(enqueueEnrich);
+  useEffect(() => {
+    enqueueRef.current = enqueueEnrich;
+  }, [enqueueEnrich]);
   const [scheduler, setScheduler] = useState<Scheduler | null>(null);
   const [settings, setSettings] = useState<StudySettings | null>(null);
   const [queue, setQueue] = useState<ReviewItem[] | null>(null);
@@ -83,10 +89,14 @@ export function ReviewSession() {
     (async () => {
       try {
         const settings = await loadStudySettings(sb);
-        const [sched, data] = await Promise.all([
-          Scheduler.create(settings.retention, settings.fsrsWeights),
-          loadReviewSession(sb, settings),
-        ]);
+        const sched = await Scheduler.create(settings.retention, settings.fsrsWeights);
+        // Pulls today's HSK roadmap words into the library when own new words run out (PLAN §10.6).
+        const data = await loadReviewSession(sb, settings, new Date(), { promoteWith: sched });
+        // PLAN §10.7: HSK words get AI enrichment only once they are actually studied.
+        if (settings.autoEnrich) {
+          const ids = data.queue.filter((q) => q.words.hsk_level && !q.words.enriched).map((q) => q.word_id);
+          if (ids.length > 0) enqueueRef.current([...new Set(ids)]);
+        }
         if (cancelled) return;
         setSettings(settings);
         setScheduler(sched);

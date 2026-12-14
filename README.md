@@ -64,6 +64,20 @@ Chạy migration `20261215000000_backups_bucket.sql` (tạo bucket riêng tư `b
 app giữ 8 bản gần nhất. Trong **Cài đặt → Sao lưu & dữ liệu**: xem/tải/khôi phục bản backup, "Backup ngay",
 "Xuất JSON", "Xuất CSV cho Anki", "Nhập JSON". Thỉnh thoảng tải một bản về máy hoặc Google Drive.
 
+## Kho từ HSK 3.0 (PLAN §10)
+
+Danh sách 11.000 từ HSK 3.0 (đề cương 2025) nằm sẵn trong repo: `data/hsk/hsk30-2025.csv` (nguồn, giấy phép: `data/hsk/SOURCE.md`).
+App không tải dữ liệu lúc chạy. Nạp vào Supabase một lần:
+
+1. Chạy migration `20261216000000_hsk_catalog.sql` trong SQL Editor.
+2. Trên máy, điền `SUPABASE_SERVICE_ROLE_KEY` vào `.env.local` (chỉ dùng cho script, không đẩy lên git).
+3. `pnpm seed:hsk --dry-run` để xem trước, rồi `pnpm seed:hsk`.
+
+Script tạo 10.896 dòng `words` (từ đa âm gộp một dòng) với trạng thái `catalog` (chưa học, không có thẻ ôn);
+từ đã có trong kho chỉ được điền thêm cấp/số thứ tự HSK. Chạy lại bao nhiêu lần cũng không tạo trùng và không đổi
+trạng thái, nghĩa, ghi chú bạn đã sửa. Sau đó dùng trang **Lộ trình HSK** (sidebar trên máy tính; trên điện thoại
+mở từ Kho từ hoặc dòng HSK ở trang Hôm nay).
+
 ## Cài lên điện thoại (PWA)
 
 - iPhone (Safari): nút Chia sẻ → **Thêm vào MH chính**. Android (Chrome): menu ⋮ → **Cài đặt ứng dụng**.

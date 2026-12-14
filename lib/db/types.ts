@@ -10,6 +10,9 @@ export type WordExtra = {
   [key: string]: unknown;
 };
 
+/** PLAN §10.4: catalog = HSK word not studied (no cards) · learning · known (knew it before) · ignored. */
+export type WordListStatus = "catalog" | "learning" | "known" | "ignored";
+
 export type Word = {
   id: string;
   language: string;
@@ -22,6 +25,11 @@ export type Word = {
   note: string | null;
   tags: string[];
   enriched: boolean;
+  status: WordListStatus;
+  /** '1'..'6' | '7-9'; null = not on the HSK 3.0 list ("ngoài HSK"). */
+  hsk_level: string | null;
+  /** Official HSK number 1..11000. */
+  hsk_order: number | null;
   created_at: string;
   updated_at: string;
 };

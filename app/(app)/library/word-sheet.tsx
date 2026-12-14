@@ -21,8 +21,12 @@ import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { WordStatusBadge } from "@/components/word-status-badge";
+import { HskLevelBadge } from "@/components/hsk/list-status-badge";
+import { useStatusChange } from "@/components/hsk/use-status-change";
+import { NativeSelect } from "@/components/ui/native-select";
+import { LIST_STATUS_LABEL } from "@/lib/db/word-status";
 import { useSupabase } from "@/hooks/use-supabase";
-import type { Card, ContextKind, Word, WordContext } from "@/lib/db/types";
+import type { Card, ContextKind, Word, WordContext, WordListStatus } from "@/lib/db/types";
 import {
   addContext,
   deleteContext,
@@ -106,6 +110,9 @@ function WordDetail({
   const [confirm, setConfirm] = useState<null | "delete" | "reset">(null);
   const enrichQueue = useEnrichQueue();
   const enriching = enrichQueue.running && enrichQueue.isQueued(word.id);
+  const statusChange = useStatusChange(onChanged);
+  const active = word.status === "learning" || word.status === "known";
+  const otherReadings = Array.isArray(word.extra?.readings) ? (word.extra.readings as string[]) : [];
 
   const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -169,7 +176,8 @@ function WordDetail({
           </Button>
         </SheetTitle>
         <SheetDescription className="flex flex-wrap items-center gap-2">
-          <WordStatusBadge status={item.status} />
+          <HskLevelBadge level={word.hsk_level} />
+          {active && <WordStatusBadge status={item.status} />}
           {item.cards.map((c) => (
             <span key={c.id} className="text-xs">
               {CARD_LABEL[c.card_type] ?? c.card_type}:{" "}
@@ -182,6 +190,40 @@ function WordDetail({
       </SheetHeader>
 
       <div className="space-y-6 p-4">
+        <section className="flex flex-wrap items-center gap-3">
+          <Label htmlFor="word-status" className="shrink-0">
+            Trạng thái
+          </Label>
+          <NativeSelect
+            id="word-status"
+            className="min-w-40 flex-1"
+            value={word.status}
+            disabled={statusChange.busy}
+            onChange={(e) => void statusChange.change([word.id], e.target.value as WordListStatus)}
+          >
+            {(Object.keys(LIST_STATUS_LABEL) as WordListStatus[]).map((s) => (
+              <option key={s} value={s}>
+                {LIST_STATUS_LABEL[s]}
+              </option>
+            ))}
+          </NativeSelect>
+          <p className="text-muted-foreground w-full text-xs">
+            {word.status === "catalog"
+              ? "Có trong danh sách HSK, chưa học: chưa có thẻ ôn."
+              : word.status === "ignored"
+                ? "Không học: thẻ ôn (nếu có) tạm ngưng, lịch sử được giữ."
+                : word.status === "known"
+                  ? "Đã biết từ trước: thẻ ôn đầu tiên đến hạn sau 2–4 tuần."
+                  : "Đang học: thẻ mở dần theo lượt ôn."}
+            {otherReadings.length > 0 && (
+              <>
+                {" "}
+                Cách đọc khác: <span className="text-foreground">{otherReadings.join(", ")}</span>.
+              </>
+            )}
+          </p>
+        </section>
+        <Separator />
         <section className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <Field label="Chữ Hán">
@@ -254,7 +296,7 @@ function WordDetail({
         </section>
 
         <section className="flex flex-col gap-2 sm:flex-row">
-          <Button variant="outline" onClick={() => setConfirm("reset")} className="flex-1">
+          <Button variant="outline" onClick={() => setConfirm("reset")} className="flex-1" disabled={!active}>
             <RotateCcwIcon /> Học lại từ đầu
           </Button>
           <Button variant="destructive" onClick={() => setConfirm("delete")} className="flex-1">

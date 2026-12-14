@@ -2,9 +2,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { enabledCardTypes, type StudySettings } from "@/lib/settings";
 import { wordStatus, type WordStatus } from "@/lib/srs/status";
 import { dailyReviewCounts, pickOfTheDay, reviewForecast, studyStreak } from "@/lib/stats/today";
+import { isHskLevel } from "@/lib/hsk/levels";
+import { ACTIVE_STATUSES } from "@/lib/srs/status-change";
+import { loadLevelSummary } from "./hsk";
 import { loadTodayCounts } from "./review";
 import type { Card, Word, WordContext } from "./types";
-import { fetchAllCards, fetchAllRows } from "./words";
+import { fetchAllRows } from "./words";
 
 const DAY = 86_400_000;
 
@@ -12,9 +15,12 @@ export type Dashboard = Awaited<ReturnType<typeof loadDashboard>>;
 
 /** Everything the Today page shows (PLAN §4.4). */
 export async function loadDashboard(sb: SupabaseClient, settings: StudySettings, now = new Date()) {
-  const [counts, cards, logs, recentRes] = await Promise.all([
+  const [counts, cards, logs, recentRes, hsk] = await Promise.all([
     loadTodayCounts(sb, settings, now),
-    fetchAllCards(sb) as Promise<Card[]>,
+    // Only words being studied: catalog / ignored words are left out (PLAN §10.4).
+    fetchAllRows<Card>((f, to) =>
+      sb.from("cards").select("*, words!inner(status)").in("words.status", ACTIVE_STATUSES).order("id").range(f, to),
+    ),
     fetchAllRows<{ reviewed_at: string }>((f, to) =>
       sb
         .from("review_logs")
@@ -23,7 +29,13 @@ export async function loadDashboard(sb: SupabaseClient, settings: StudySettings,
         .order("id")
         .range(f, to),
     ),
-    sb.from("words").select("id, term, reading, meaning_vi, created_at").order("created_at", { ascending: false }).limit(8),
+    sb
+      .from("words")
+      .select("id, term, reading, meaning_vi, created_at")
+      .in("status", ACTIVE_STATUSES)
+      .order("created_at", { ascending: false })
+      .limit(8),
+    isHskLevel(settings.hskLevel) ? loadLevelSummary(sb, settings.hskLevel) : null,
   ]);
   if (recentRes.error) throw recentRes.error;
 
@@ -57,5 +69,7 @@ export async function loadDashboard(sb: SupabaseClient, settings: StudySettings,
     forecast: reviewForecast(cards, now, 7, enabledCardTypes(settings)),
     recent: (recentRes.data ?? []) as Pick<Word, "id" | "term" | "reading" | "meaning_vi" | "created_at">[],
     wordOfDay,
+    /** "HSK4: 312/1.000 từ" (PLAN §10.8); null before the HSK list is seeded. */
+    hsk: hsk && hsk.total > 0 ? hsk : null,
   };
 }

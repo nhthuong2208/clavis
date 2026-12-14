@@ -52,6 +52,8 @@ export async function loadSnapshot(): Promise<(ReviewSessionData & { settings: S
     contexts: new Map(snap.contexts),
     reviewsDoneToday: snap.reviewsDoneToday + pending.length,
     newDoneToday: 0,
+    promotedIds: [],
+    roadmapPending: 0,
   };
 }
 

@@ -2,8 +2,18 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { CardType } from "@/lib/db/types";
 import type { ContextCardType } from "@/lib/srs/context-cards";
+import { HSK_LEVELS } from "@/lib/hsk/levels";
 
 export const RETENTION_OPTIONS = [0.85, 0.9, 0.95] as const;
+
+/** PLAN §10.6: where daily new words come from. */
+export const NEW_WORD_SOURCES = ["imported", "imported_then_hsk", "hsk"] as const;
+export type NewWordSource = (typeof NEW_WORD_SOURCES)[number];
+export const NEW_WORD_SOURCE_LABEL: Record<NewWordSource, string> = {
+  imported: "Chỉ từ tự nạp",
+  imported_then_hsk: "Từ tự nạp trước, hết thì theo lộ trình HSK",
+  hsk: "Chỉ theo lộ trình HSK",
+};
 
 export const studySettingsSchema = z.object({
   /** Learner level, used in every AI prompt (Phase 3+). */
@@ -24,6 +34,9 @@ export const studySettingsSchema = z.object({
   fsrsWeights: z.array(z.number()).nullable(),
   fsrsTrainedAt: z.string().nullable(),
   fsrsTrainedReviews: z.number().int().nullable(),
+  /** PLAN §10.6: new-word source and the HSK level being studied. */
+  newWordSource: z.enum(NEW_WORD_SOURCES),
+  hskLevel: z.enum(HSK_LEVELS),
   /** PLAN §9.3: store compressed images of imported photos / PDF pages, or nothing. */
   keepSourceFiles: z.enum(["compressed", "none"]),
 });
@@ -41,6 +54,8 @@ export const DEFAULT_STUDY_SETTINGS: StudySettings = {
   autoSpeak: false,
   autoEnrich: true,
   keepSourceFiles: "compressed",
+  newWordSource: "imported_then_hsk",
+  hskLevel: "4",
   fsrsWeights: null,
   fsrsTrainedAt: null,
   fsrsTrainedReviews: null,

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { FlameIcon, Volume2Icon } from "lucide-react";
+import { ChevronRightIcon, FlameIcon, MapIcon, Volume2Icon } from "lucide-react";
 import { toast } from "sonner";
 import { useEnrichQueue } from "@/components/enrich/enrich-queue";
 import { BarChart } from "@/components/charts/bar-chart";
@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useSupabase } from "@/hooks/use-supabase";
 import { loadDashboard, type Dashboard } from "@/lib/db/stats";
 import { errorMessage } from "@/lib/errors";
+import { hskLabel } from "@/lib/hsk/levels";
 import { loadStudySettings } from "@/lib/settings";
 import { speak } from "@/lib/speech";
 import { cn } from "@/lib/utils";
@@ -53,7 +54,7 @@ export function TodayDashboard() {
     );
   }
 
-  const { counts, status, streak, daily, forecast, recent, wordOfDay } = data;
+  const { counts, status, streak, daily, forecast, recent, wordOfDay, hsk } = data;
   const total = counts.due + counts.fresh;
   const inProgress = status.learning + status.remembering;
 
@@ -84,6 +85,23 @@ export function TodayDashboard() {
           </p>
         )}
       </section>
+
+      {hsk && (
+        <Link
+          href={`/hsk/${hsk.level}`}
+          className="hover:bg-muted/40 flex items-center gap-3 rounded-xl border px-4 py-3 text-sm transition-colors"
+        >
+          <MapIcon className="text-muted-foreground size-4 shrink-0" />
+          <span className="tabular-nums">
+            <span className="font-medium">{hskLabel(hsk.level)}</span>: {hsk.started.toLocaleString("vi-VN")}/
+            {hsk.total.toLocaleString("vi-VN")} từ ({hsk.total ? Math.round((hsk.started / hsk.total) * 100) : 0}%)
+          </span>
+          <span className="bg-muted ml-auto hidden h-1.5 w-24 overflow-hidden rounded-full sm:block" aria-hidden>
+            <span className="bg-primary block h-full" style={{ width: `${hsk.total ? (hsk.started / hsk.total) * 100 : 0}%` }} />
+          </span>
+          <ChevronRightIcon className="text-muted-foreground size-4 shrink-0" />
+        </Link>
+      )}
 
       <section className="grid grid-cols-2 gap-3 md:grid-cols-4" aria-label="Chỉ số">
         <Tile label="Tổng số từ" value={counts.totalWords} />

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { pickDrillTargets, shuffle, type DrillSource } from "@/lib/context/drill";
+import { ACTIVE_STATUSES } from "@/lib/srs/status-change";
 import { fetchContexts } from "./words";
 
 const DAY = 86_400_000;
@@ -24,6 +25,7 @@ async function candidateWordIds(sb: SupabaseClient, source: DrillSource, tag?: s
     const { data, error } = await sb
       .from("cards")
       .select("word_id")
+      .eq("suspended", false)
       .neq("fsrs->>state", 0)
       .lte("due", new Date(now + 3 * DAY).toISOString())
       .order("due")
@@ -31,7 +33,7 @@ async function candidateWordIds(sb: SupabaseClient, source: DrillSource, tag?: s
     if (error) throw error;
     return (data ?? []).map((r) => r.word_id as string);
   }
-  let query = sb.from("words").select("id").limit(3000);
+  let query = sb.from("words").select("id").in("status", ACTIVE_STATUSES).limit(3000);
   if (source === "tag" && tag) query = query.contains("tags", [tag]);
   const { data, error } = await query;
   if (error) throw error;
@@ -59,7 +61,7 @@ export async function loadDrillTargets(sb: SupabaseClient, source: DrillSource, 
 
 /** Tags for the "Theo nhãn" source. */
 export async function loadAllTags(sb: SupabaseClient) {
-  const { data, error } = await sb.from("words").select("tags").limit(5000);
+  const { data, error } = await sb.from("words").select("tags").in("status", ACTIVE_STATUSES).limit(5000);
   if (error) throw error;
   return [...new Set((data ?? []).flatMap((r) => (r.tags as string[]) ?? []))].sort((a, b) => a.localeCompare(b, "vi"));
 }

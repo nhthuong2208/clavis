@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Scheduler } from "@/lib/srs/scheduler";
 import type { Card, ContextKind, Word, WordContext } from "./types";
+import { changeWordStatus } from "./word-status";
 
 const PAGE = 1000; // Supabase caps a response at 1000 rows by default.
 export const IN_CHUNK = 200; // Keep `in (...)` URLs short.
@@ -34,7 +35,7 @@ export function fetchAllCards(sb: SupabaseClient) {
   return fetchAllRows<Card>((from, to) => sb.from("cards").select("*").order("id").range(from, to));
 }
 
-export type ExistingWord = Pick<Word, "id" | "term" | "reading" | "meaning_vi" | "tags">;
+export type ExistingWord = Pick<Word, "id" | "term" | "reading" | "meaning_vi" | "tags" | "status" | "hsk_level">;
 
 /** Which of these (normalised) terms are already in the library. */
 export async function findExistingWords(sb: SupabaseClient, terms: string[], language = "zh") {
@@ -42,7 +43,7 @@ export async function findExistingWords(sb: SupabaseClient, terms: string[], lan
   for (const part of chunk([...new Set(terms)], IN_CHUNK)) {
     const { data, error } = await sb
       .from("words")
-      .select("id, term, reading, meaning_vi, tags")
+      .select("id, term, reading, meaning_vi, tags, status, hsk_level")
       .eq("language", language)
       .in("term", part);
     if (error) throw error;
@@ -57,6 +58,11 @@ export type ImportInput = {
   newWords: NewWordInput[];
   /** Existing words that should get the source label. */
   existing: ExistingWord[];
+  /**
+   * PLAN §10.5: words already in the library as HSK `catalog` (or `ignored`) that should be studied:
+   * moved to `learning` (cards created), linked to the source and labelled — no new row.
+   */
+  promote?: { word: ExistingWord; /** Fills `meaning_vi` when the word has none. */ meaning?: string | null }[];
   label: string | null;
   kind: "manual" | "csv" | "image" | "pdf";
 };
@@ -100,7 +106,18 @@ export async function importWords(sb: SupabaseClient, scheduler: Scheduler, inpu
     if (error) throw error;
   }
 
-  const linkIds = [...inserted.map((w) => w.id), ...input.existing.map((w) => w.id)];
+  const promote = (input.promote ?? []).map((p) => p.word);
+  const promoted = promote.length
+    ? await changeWordStatus(sb, scheduler, promote.map((w) => w.id), "learning", now)
+    : null;
+  for (const p of input.promote ?? []) {
+    const meaning = p.meaning?.trim();
+    if (!meaning || p.word.meaning_vi?.trim()) continue;
+    const { error } = await sb.from("words").update({ meaning_vi: meaning }).eq("id", p.word.id);
+    if (error) throw error;
+  }
+
+  const linkIds = [...inserted.map((w) => w.id), ...input.existing.map((w) => w.id), ...promote.map((w) => w.id)];
   for (const part of chunk(linkIds, IN_CHUNK)) {
     const { error } = await sb
       .from("word_sources")
@@ -109,7 +126,7 @@ export async function importWords(sb: SupabaseClient, scheduler: Scheduler, inpu
   }
 
   if (label) {
-    const needTag = input.existing.filter((w) => !w.tags.includes(label));
+    const needTag = [...input.existing, ...promote].filter((w) => !w.tags.includes(label));
     for (const part of chunk(needTag, 10)) {
       const results = await Promise.all(
         part.map((w) => sb.from("words").update({ tags: [...w.tags, label] }).eq("id", w.id)),
@@ -124,6 +141,9 @@ export async function importWords(sb: SupabaseClient, scheduler: Scheduler, inpu
     added: inserted.length,
     addedIds: inserted.map((w) => w.id as string),
     tagged: input.existing.length,
+    promoted: promoted?.changed ?? 0,
+    /** Promoted words AI hasn't enriched yet. */
+    promotedIds: promoted?.needEnrich ?? [],
   };
 }
 

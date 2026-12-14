@@ -1,6 +1,6 @@
 import type { z } from "zod";
 
-export const AI_TASKS = ["extract", "enrich", "compare", "drill", "grade", "dialog"] as const;
+export const AI_TASKS = ["extract", "enrich", "compare", "drill", "grade", "dialog", "gloss"] as const;
 export type AITask = (typeof AI_TASKS)[number];
 
 export const AI_PROVIDERS = ["anthropic", "openai", "gemini"] as const;

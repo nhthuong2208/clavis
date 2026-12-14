@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ACTIVE_STATUSES } from "@/lib/srs/status-change";
 import {
   compareOutputSchema,
   compareSystemPrompt,
@@ -27,7 +28,11 @@ export const POST = aiPostHandler(
   bodySchema,
   async ({ sb, settings, body }) => {
     if ("suggest" in body) {
-      const { data, error } = await sb.from("words").select("term, meaning_vi").limit(3000);
+      const { data, error } = await sb
+        .from("words")
+        .select("term, meaning_vi")
+        .in("status", ACTIVE_STATUSES)
+        .limit(3000);
       if (error) throw error;
       const pool = (data ?? []).map((w) => ({ term: w.term as string, meaning: w.meaning_vi as string | null }));
       for (let i = pool.length - 1; i > 0; i--) {

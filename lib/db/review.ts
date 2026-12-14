@@ -3,9 +3,13 @@ import { enabledCardTypes, enabledContextCardTypes, type StudySettings } from "@
 import { clozeExamples, usableChunks } from "@/lib/srs/context-cards";
 import { startOfNextStudyDay, startOfStudyDay } from "@/lib/srs/day";
 import { buildQueue } from "@/lib/srs/queue";
+import { isSeededCard } from "@/lib/srs/known";
 import { State, type Grade, type ReviewOutcome, type Scheduler, type StoredFsrsCard } from "@/lib/srs/scheduler";
+import { ACTIVE_STATUSES } from "@/lib/srs/status-change";
 import type { Card, CardType, ReviewLogInsert, Word, WordContext } from "./types";
 import { unlockContextCards } from "./cards";
+import { pickRoadmapWords } from "./hsk";
+import { changeWordStatus } from "./word-status";
 import { fetchAllRows, fetchContexts } from "./words";
 
 /** Card types that have a review UI. Settings narrow this further. */
@@ -18,6 +22,10 @@ export type ReviewSessionData = {
   contexts: Map<string, WordContext[]>;
   reviewsDoneToday: number;
   newDoneToday: number;
+  /** HSK roadmap words moved catalog → learning for this session (PLAN §10.6). */
+  promotedIds: string[];
+  /** Roadmap words that would be picked (when not promoting, e.g. for the Today counts). */
+  roadmapPending: number;
 };
 
 type TodayLog = { state: number | null; cards: { word_id: string; card_type: CardType } | null };
@@ -26,7 +34,14 @@ export async function loadReviewSession(
   sb: SupabaseClient,
   settings: StudySettings,
   now = new Date(),
-  { withContexts = true } = {},
+  {
+    withContexts = true,
+    promoteWith,
+  }: {
+    withContexts?: boolean;
+    /** Pass the scheduler to actually pull today's HSK roadmap words into the library. */
+    promoteWith?: Scheduler;
+  } = {},
 ): Promise<ReviewSessionData> {
   const dayStart = startOfStudyDay(now).toISOString();
 
@@ -52,9 +67,11 @@ export async function loadReviewSession(
   const cardTypes = enabledCardTypes(settings).filter((t) => ENABLED_CARD_TYPES.includes(t));
 
   // Due = already-studied cards, plus unlocked non-recognize cards that are still new.
+  // Words that are `catalog` / `ignored` never reach the queue (PLAN §10.4).
   const { data: due, error: dueError } = await sb
     .from("cards")
-    .select("*, words(*)")
+    .select("*, words!inner(*)")
+    .in("words.status", ACTIVE_STATUSES)
     .eq("suspended", false)
     .in("card_type", cardTypes)
     .lte("due", now.toISOString())
@@ -63,15 +80,41 @@ export async function loadReviewSession(
     .limit(Math.min(2000, reviewLimit + 500));
   if (dueError) throw dueError;
 
-  const { data: fresh, error: freshError } = await sb
+  const hskOnly = settings.newWordSource === "hsk";
+  let freshQuery = sb
     .from("cards")
-    .select("*, words(*)")
+    .select("*, words!inner(*)")
+    .in("words.status", ACTIVE_STATUSES)
     .eq("suspended", false)
     .eq("card_type", "recognize")
-    .eq("fsrs->>state", State.New)
-    .order("due")
-    .limit(newLimit + 100);
+    .eq("fsrs->>state", State.New);
+  if (hskOnly) freshQuery = freshQuery.not("words.hsk_level", "is", null);
+  const { data: fresh, error: freshError } = await freshQuery.order("due").limit(newLimit + 100);
   if (freshError) throw freshError;
+  const freshItems = (fresh ?? []) as ReviewItem[];
+  if (hskOnly) freshItems.sort((a, b) => (a.words.hsk_order ?? Infinity) - (b.words.hsk_order ?? Infinity));
+
+  // PLAN §10.6: not enough new words of our own → take the next ones from the HSK roadmap.
+  let promotedIds: string[] = [];
+  let roadmapPending = 0;
+  const available = freshItems.filter((f) => !reviewedTodayWordIds.has(f.word_id)).length;
+  if (settings.newWordSource !== "imported" && newLimit > available) {
+    const picked = await pickRoadmapWords(sb, settings.hskLevel, newLimit - available);
+    if (picked.length > 0 && promoteWith) {
+      await changeWordStatus(sb, promoteWith, picked, "learning", now);
+      const { data: added, error: addedError } = await sb
+        .from("cards")
+        .select("*, words!inner(*)")
+        .eq("card_type", "recognize")
+        .in("word_id", picked);
+      if (addedError) throw addedError;
+      const rank = new Map(picked.map((id, i) => [id, i]));
+      freshItems.push(...((added ?? []) as ReviewItem[]).sort((a, b) => rank.get(a.word_id)! - rank.get(b.word_id)!));
+      promotedIds = picked;
+    } else {
+      roadmapPending = picked.length;
+    }
+  }
 
   // cloze/chunk cards need a usable context; skip them if it was deleted since.
   const contexts = new Map<string, WordContext[]>();
@@ -92,7 +135,7 @@ export async function loadReviewSession(
 
   const queue = buildQueue<ReviewItem>({
     due: usableDue,
-    fresh: newLimit > 0 ? ((fresh ?? []) as ReviewItem[]) : [],
+    fresh: newLimit > 0 ? freshItems : [],
     reviewedTodayWordIds,
     newLimit,
     reviewLimit,
@@ -102,7 +145,7 @@ export async function loadReviewSession(
   const wordIds = withContexts ? [...new Set(queue.map((q) => q.word_id))].filter((id) => !loaded.has(id)) : [];
   addContexts(await fetchContexts(sb, wordIds));
 
-  return { queue, contexts, reviewsDoneToday, newDoneToday };
+  return { queue, contexts, reviewsDoneToday, newDoneToday, promotedIds, roadmapPending };
 }
 
 export type SavedReview = {
@@ -162,8 +205,9 @@ export async function saveReview(
     if (error) throw error;
     if (data?.[0]?.id) unlockedCardIds.push(data[0].id);
   }
-  if (item.card_type === "recall" && item.fsrs.reps === 0) {
-    // The card row is already updated (reps ≥ 1), so cloze/chunk can unlock now.
+  if (item.card_type === "recall" && (item.fsrs.reps === 0 || isSeededCard(item.fsrs))) {
+    // The card row is already updated (reps ≥ 1, no seeded flag), so cloze/chunk can unlock now.
+    // A seeded card comes from marking the word "known" (PLAN §10.4): its first real review counts.
     unlockedCardIds.push(
       ...(await unlockContextCards(sb, scheduler, [item.word_id], enabledContextCardTypes(settings), now)),
     );
@@ -192,10 +236,13 @@ export async function revertReview(
 export async function loadTodayCounts(sb: SupabaseClient, settings: StudySettings, now = new Date()) {
   const session = await loadReviewSession(sb, settings, now, { withContexts: false });
   const fresh = session.queue.filter((q) => q.card_type === "recognize" && q.fsrs.state === State.New);
-  const { count: totalWords } = await sb.from("words").select("id", { count: "exact", head: true });
+  const { count: totalWords } = await sb
+    .from("words")
+    .select("id", { count: "exact", head: true })
+    .in("status", ACTIVE_STATUSES);
   return {
     due: session.queue.length - fresh.length,
-    fresh: fresh.length,
+    fresh: fresh.length + session.roadmapPending,
     reviewsDoneToday: session.reviewsDoneToday,
     totalWords: totalWords ?? 0,
   };

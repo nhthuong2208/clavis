@@ -461,28 +461,99 @@ Output: { "title": "", "lines": [ { "who": "A", "zh": "", "py": "", "vi": "" } ]
 ---
 
 ## 9. Bổ sung (cập nhật 13/12/2026): giới hạn gói Free của Supabase
- 
+
 > Các mục dưới đây **chỉ thêm mới**, không thay đổi những gì đã làm ở các giai đoạn trước. Không cần sửa schema ở mục 3.
- 
+
 **Bối cảnh:** gói Free của Supabase có 500 MB database (đủ cho khoảng 25.000–50.000 từ), 1 GB lưu file, **tự tạm dừng project nếu một tuần không có hoạt động**, và **không có backup tự động**.
- 
+
 ### 9.1 Giữ project không bị tạm dừng (làm ở bất kỳ giai đoạn nào sau Giai đoạn 1)
 - Tạo route `/api/cron/keepalive`: chạy một truy vấn nhẹ (ví dụ `select count(*) from words`).
 - Bảo vệ route bằng header `Authorization: Bearer ${CRON_SECRET}` (thêm `CRON_SECRET` vào `.env.local` và vào biến môi trường trên Vercel).
 - Khai báo Vercel Cron trong `vercel.json`, chạy 3 ngày một lần.
- 
+
 ### 9.2 Backup tự động hằng tuần (Giai đoạn 6, hoặc sớm hơn nếu muốn)
 - Route `/api/cron/backup`, chạy hằng tuần bằng Vercel Cron và dùng chung `CRON_SECRET`.
 - Xuất toàn bộ `words`, `contexts`, `cards`, `review_logs`, `notes`, `settings` ra một file JSON nén (`.json.gz`), lưu vào bucket Storage `backups/`.
 - Chỉ giữ 8 bản gần nhất; bản cũ hơn tự xoá để không tốn dung lượng.
 - Trang Cài đặt có thêm: danh sách các bản backup, nút tải về, nút "Backup ngay".
 - Gợi ý: định kỳ tải một bản về máy hoặc Google Drive, phòng khi mất cả project.
- 
+
 ### 9.3 Tiết kiệm dung lượng lưu file (Giai đoạn 4)
 - Thêm cài đặt `keep_source_files`: *Lưu ảnh đã nén* (mặc định) / *Không lưu file gốc sau khi nạp*.
 - PDF: **không lưu file PDF gốc**, chỉ lưu ảnh nén của những trang đã xử lý (nếu bật lưu).
 - Ảnh luôn được nén trước khi upload (cạnh dài ≤ 1600px, JPEG 0.8).
 - Trang Cài đặt hiển thị dung lượng đã dùng: database (MB / 500) và Storage (MB / 1024), kèm cảnh báo khi vượt 80%.
- 
+
 **Prompt mẫu cho Claude Code:**
 > PLAN.md vừa được bổ sung mục 9. Hãy làm mục 9.1 ngay. Ghi nhớ 9.2 cho Giai đoạn 6 và 9.3 cho Giai đoạn 4. Không thay đổi phần đã làm.
+
+---
+
+## 10. Giai đoạn 7: Kho từ HSK 3.0 dựng sẵn (cập nhật 13/12/2026)
+
+> Thực hiện sau khi Giai đoạn 1–6 đã xong. Mọi thay đổi đều **thêm vào**: hệ thống ôn tập, nạp từ và AI giữ nguyên cách hoạt động.
+
+### 10.1 Mục tiêu
+- Có sẵn **toàn bộ từ vựng HSK 3.0 theo đề cương thi 2025** (《HSK考试大纲》, 中外语言交流合作中心, ban hành 11/2025, hiệu lực từ 7/2026), chia theo cấp: HSK1 300 · HSK2 200 · HSK3 500 · HSK4 1.000 · HSK5 1.600 · HSK6 1.800 · HSK7–9 5.600 = **11.000 từ**.
+- Người dùng đánh dấu từ đã học (nhanh, theo lô) thay vì phải đi tìm tài liệu để nạp.
+- Từ mới mỗi ngày tự lấy theo lộ trình HSK khi không còn từ tự nạp.
+- Xem được tiến độ theo từng cấp (% đã biết / đang học / chưa học).
+
+### 10.2 Nguồn dữ liệu
+- Dùng bản CSV/TSV đã trích từ đề cương 2025, ví dụ:
+  - `github.com/ofou/hsk` → `词汇.csv` (bản sao hệ thống tra cứu chính thức, số thứ tự 1–11000, ranh giới cấp ở 300/500/1000/2000/3600/5400)
+  - hoặc `github.com/harukicoder/hsk30` → `corpus/syllabus2025/syllabus2025_entries.tsv`
+- Claude Code: tải **một** nguồn, kiểm tra cột (chữ Hán, pinyin, loại từ, cấp, số thứ tự), đối chiếu tổng số 11.000 và số từ từng cấp như trên, rồi lưu vào repo tại `data/hsk/hsk30-2025.csv` kèm `data/hsk/SOURCE.md` (ghi nguồn, ngày tải, giấy phép). App **không tải dữ liệu lúc chạy**, chỉ đọc file trong repo khi seed.
+- Ghi chú: giáo trình Hán ngữ (Hanyu Jiaocheng) và HSK 2.0 cũ chia cấp khác. App chỉ dùng chuẩn 2025; từ ngoài danh sách gắn nhãn `ngoài HSK`.
+
+### 10.3 Thay đổi dữ liệu (migration thêm cột, không xoá gì)
+```sql
+alter table words add column status text not null default 'learning'
+  check (status in ('catalog','learning','known','ignored'));
+alter table words add column hsk_level text;        -- '1'..'6' | '7-9' | null (ngoài HSK)
+alter table words add column hsk_order int;         -- số thứ tự chính thức 1..11000
+create index on words (status);
+create index on words (hsk_level, hsk_order);
+```
+- Từ **đã có** trong kho giữ `status = 'learning'`; nếu khớp danh sách HSK thì điền thêm `hsk_level`, `hsk_order`.
+- Từ **mới seed** vào có `status = 'catalog'` và **không tạo thẻ ôn**.
+- **Đa âm / biến thể:** đề cương có thể có cùng chữ với nhiều cách đọc (ví dụ 得, 长, 行) hoặc dạng `A｜B`. Giữ nguyên ràng buộc `unique (language, term)`: mỗi chữ một dòng; các cách đọc khác lưu ở `extra.readings`, biến thể ở `extra.variants`; `hsk_level` lấy cấp thấp nhất.
+
+### 10.4 Trạng thái từ & quy tắc tạo thẻ
+| Trạng thái | Ý nghĩa | Thẻ ôn |
+|---|---|---|
+| `catalog` | Có trong HSK, chưa học | Không có |
+| `learning` | Đang học | Tạo thẻ như hiện tại (mở khoá dần theo mục 4.2) |
+| `known` | Đã biết từ trước | Tạo thẻ `recognize` + `recall` với trạng thái FSRS ban đầu như đã ôn **Easy**, hạn ôn đầu tiên rải ngẫu nhiên trong **14–28 ngày** (tránh dồn một ngày) |
+| `ignored` | Không học (tên riêng, quá chuyên ngành…) | Không có; ẩn khỏi lộ trình |
+
+- Chuyển `catalog → learning/known`: tạo thẻ. Chuyển về `catalog/ignored`: **tạm ngưng** thẻ (`suspended = true`), không xoá lịch sử.
+- Hàng đợi ôn, thống kê "Hôm nay" và số từ trong kho **bỏ qua** `catalog` và `ignored`.
+
+### 10.5 Cách đánh dấu từ đã học
+1. **Đánh dấu cả cấp:** trang "Lộ trình HSK" có nút "Đánh dấu HSK1 đã biết", v.v., có hộp xác nhận và nút hoàn tác.
+2. **Chế độ lướt nhanh (triage):** chọn cấp → hiện từng từ (chữ Hán to; chạm để xem pinyin và nghĩa) → 3 nút *Biết* (`known`) / *Chưa chắc* (`learning`) / *Không biết* (giữ `catalog`, đưa lên đầu lộ trình). Phím tắt `1/2/3`, vuốt trên điện thoại. Có hoàn tác. Lưu vị trí để lần sau lướt tiếp.
+3. **Trong Kho từ:** lọc theo cấp HSK và trạng thái; chọn nhiều từ để đổi trạng thái hàng loạt; mỗi từ có menu đổi trạng thái.
+4. **Nạp từ tài liệu (mục 4.1):** màn hình duyệt thêm trạng thái **"Có trong HSK – chưa học"** (tick sẵn). Khi lưu, chuyển từ đó `catalog → learning` và gắn nhãn nguồn, không tạo bản ghi mới. Từ đã `learning/known` vẫn là "Đã có trong kho".
+
+### 10.6 Từ mới mỗi ngày theo lộ trình
+- Cài đặt **"Nguồn từ mới"**: (a) chỉ từ tự nạp · (b) **từ tự nạp trước, hết thì lấy theo lộ trình HSK** (mặc định) · (c) chỉ theo lộ trình HSK.
+- Cài đặt **"Cấp đang học"** (mặc định: HSK4). Lộ trình lấy `catalog` theo `hsk_order` tăng dần, bắt đầu từ các cấp thấp hơn còn sót, rồi tới cấp đang học.
+- Khi một từ được lấy vào học: `catalog → learning`, rồi chạy bổ sung AI (task `enrich`) nếu chưa có.
+
+### 10.7 Dùng AI tiết kiệm
+- **Không** chạy `enrich` đầy đủ cho cả 11.000 từ. Chỉ chạy khi từ chuyển sang `learning`/`known`, hoặc khi người dùng bấm.
+- Tuỳ chọn (Cài đặt → "Dịch nghĩa cho toàn bộ danh sách HSK"): chạy một lần với model rẻ, theo lô 50 từ, chỉ điền `meaning_vi` + `extra.han_viet`, để tìm kiếm trong kho bằng tiếng Việt. Có thanh tiến độ, tạm dừng/tiếp tục được, và báo trước số lượt gọi.
+
+### 10.8 Trang "Lộ trình HSK" (mới)
+- Mỗi cấp hiện một thanh tiến độ xếp chồng: đã thuộc / đang học / đã biết / chưa học, kèm số từ và %.
+- Bấm vào một cấp: danh sách từ của cấp đó (lọc theo trạng thái) + nút "Lướt nhanh cấp này" + "Đánh dấu cả cấp…".
+- Trang Hôm nay có thêm một dòng: "HSK4: 312/1.000 từ (31%)".
+
+### 10.9 Seed & kiểm thử
+- Script `pnpm seed:hsk`: đọc CSV, upsert theo `term`; **chạy lại nhiều lần không tạo trùng**; không ghi đè `status`, nghĩa hay ghi chú người dùng đã sửa.
+- Test: đếm đủ 11.000 dòng và đúng số từ mỗi cấp; xử lý đa âm/biến thể; chuyển trạng thái tạo/tạm ngưng thẻ đúng; hàng đợi ôn không chứa từ `catalog`; seed lần 2 không đổi dữ liệu.
+- Dung lượng: từ `catalog` chỉ có một dòng `words` (không thẻ, không lịch sử), 11.000 dòng khoảng vài chục MB, vẫn trong giới hạn 500 MB.
+
+**Prompt mẫu cho Claude Code:**
+> Đọc mục 10 trong PLAN.md và thực hiện Giai đoạn 7 theo thứ tự: 10.2 (tải và kiểm tra dữ liệu HSK 2025, lưu vào repo) → 10.3 (migration) → 10.9 (script seed + test) → 10.4 → 10.5 → 10.6 → 10.8 → 10.7. Trước khi bắt đầu, cho mình xem cột dữ liệu và số từ từng cấp của nguồn bạn chọn để mình xác nhận. Không thay đổi logic FSRS và các luồng nạp từ hiện có, ngoài những gì mục 10 yêu cầu.

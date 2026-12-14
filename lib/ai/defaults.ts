@@ -12,6 +12,7 @@ export const DEFAULT_AI_ROUTING: AIRouting = {
   drill: { provider: "anthropic", model: "claude-haiku-5-5" },
   grade: { provider: "anthropic", model: "claude-sonnet-5-5" },
   dialog: { provider: "anthropic", model: "claude-sonnet-5-5" },
+  gloss: { provider: "anthropic", model: "claude-haiku-5-5" }, // PLAN §10.7: whole HSK list, cheapest model
 };
 
 export const TASK_LABEL: Record<AITask, { name: string; hint: string }> = {
@@ -21,6 +22,7 @@ export const TASK_LABEL: Record<AITask, { name: string; hint: string }> = {
   drill: { name: "Tạo câu luyện", hint: "Câu dịch Việt → Trung" },
   grade: { name: "Chấm câu dịch", hint: "Chấm điểm, chỉ lỗi dịch từng chữ" },
   dialog: { name: "Hội thoại", hint: "Hội thoại tình huống" },
+  gloss: { name: "Dịch nghĩa HSK", hint: "Chỉ nghĩa + Hán Việt cho danh sách HSK, lô 50 từ — nên chọn model rẻ nhất" },
 };
 
 export const PROVIDER_LABEL: Record<AIProvider, string> = {

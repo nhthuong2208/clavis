@@ -41,6 +41,10 @@ type Row = {
 };
 
 type Step = "input" | "extracting" | "review" | "done";
+
+/** PLAN §10.5: an HSK catalog word (or an ignored one) found while importing → study it instead of adding a row. */
+const isUnstudied = (w: ExistingWord | null) => w?.status === "catalog" || w?.status === "ignored";
+const isInLibrary = (w: ExistingWord | null) => !!w && !isUnstudied(w);
 type SourceTab = "text" | "image" | "pdf";
 type SourceKind = ImportInput["kind"];
 
@@ -66,7 +70,7 @@ export function ImportFlow() {
   const [info, setInfo] = useState<{ skipped: string[]; merged: number }>({ skipped: [], merged: 0 });
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ added: number; tagged: number; stored?: number } | null>(null);
+  const [result, setResult] = useState<{ added: number; tagged: number; promoted: number; stored?: number } | null>(null);
   const [tab, setTab] = useState<SourceTab>("text");
   const [kind, setKind] = useState<SourceKind>("manual");
   /** Compressed images (photos / rendered PDF pages) to store with the source. */
@@ -133,7 +137,7 @@ export function ImportFlow() {
           const found = existing.get(e.term) ?? null;
           return {
             key: nextKey.current++,
-            checked: !found,
+            checked: !found || found.status === "catalog",
             term: e.term,
             reading: e.reading ?? toPinyin(e.term),
             readingTouched: !!e.reading,
@@ -165,7 +169,7 @@ export function ImportFlow() {
     if (!term) return;
     try {
       const found = (await findExistingWords(sb, [term])).get(term) ?? null;
-      patchRow(row.key, { existing: found, checked: !found, checking: false });
+      patchRow(row.key, { existing: found, checked: !found || found.status === "catalog", checking: false });
     } catch {
       patchRow(row.key, { checking: false });
     }
@@ -174,7 +178,8 @@ export function ImportFlow() {
   const selected = rows.filter((r) => r.checked && r.term);
   const duplicateTerms = findBatchDuplicates(rows);
   const newRows = selected.filter((r) => !r.existing && !duplicateTerms.has(r.key));
-  const tagRows = selected.filter((r) => r.existing);
+  const tagRows = selected.filter((r) => isInLibrary(r.existing));
+  const hskRows = selected.filter((r) => isUnstudied(r.existing) && !duplicateTerms.has(r.key));
   const allChecked = rows.length > 0 && rows.every((r) => r.checked);
 
   async function save() {
@@ -189,6 +194,7 @@ export function ImportFlow() {
           meaning_vi: r.meaning.trim() || null,
         })),
         existing: label.trim() ? tagRows.map((r) => r.existing!) : [],
+        promote: hskRows.map((r) => ({ word: r.existing!, meaning: r.meaning })),
         label: label.trim() || null,
         kind,
       });
@@ -201,8 +207,9 @@ export function ImportFlow() {
         }
       }
       setResult({ ...res, stored });
-      setAutoEnriched(settings.autoEnrich && res.addedIds.length > 0);
-      if (settings.autoEnrich) enrichQueue.enqueue(res.addedIds);
+      const toEnrich = [...res.addedIds, ...res.promotedIds];
+      setAutoEnriched(settings.autoEnrich && toEnrich.length > 0);
+      if (settings.autoEnrich) enrichQueue.enqueue(toEnrich);
       setStep("done");
     } catch (e) {
       toast.error(`Lưu thất bại: ${errorMessage(e)}`);
@@ -228,6 +235,11 @@ export function ImportFlow() {
         <CheckCircle2Icon className="text-primary mx-auto size-10" />
         <div className="space-y-1">
           <p className="text-lg font-semibold">Đã thêm {result.added} từ mới vào kho</p>
+          {result.promoted > 0 && (
+            <p className="text-muted-foreground text-sm">
+              Chuyển {result.promoted} từ có sẵn trong danh sách HSK sang “Đang học”.
+            </p>
+          )}
           {result.tagged > 0 && (
             <p className="text-muted-foreground text-sm">Gắn nhãn cho {result.tagged} từ đã có.</p>
           )}
@@ -313,6 +325,7 @@ export function ImportFlow() {
         <div className="bg-background/95 sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 -mx-4 flex flex-col gap-2 border-t px-4 py-3 backdrop-blur sm:flex-row sm:items-center md:bottom-0">
           <p className="text-muted-foreground flex-1 text-sm">
             {newRows.length} từ mới
+            {hskRows.length > 0 && ` · ${hskRows.length} từ HSK chuyển sang học`}
             {tagRows.length > 0 &&
               (label.trim()
                 ? ` · gắn nhãn cho ${tagRows.length} từ đã có`
@@ -324,11 +337,11 @@ export function ImportFlow() {
             </Button>
             <Button
               onClick={save}
-              disabled={busy || (newRows.length === 0 && !(label.trim() && tagRows.length > 0))}
+              disabled={busy || (newRows.length + hskRows.length === 0 && !(label.trim() && tagRows.length > 0))}
               className="flex-1 sm:flex-none"
             >
               {busy && <Loader2Icon className="animate-spin" />}
-              Thêm {newRows.length} từ vào kho
+              Thêm {newRows.length + hskRows.length} từ vào kho
             </Button>
           </div>
         </div>
@@ -446,6 +459,9 @@ function ReviewRow({
 }) {
   const [termDraft, setTermDraft] = useState(row.term);
   const existing = row.existing;
+  const unstudied = isUnstudied(existing);
+  // HSK catalog words: pinyin comes from the list; the meaning can be filled in when the list has none.
+  const meaningLocked = !!existing && (!unstudied || !!existing.meaning_vi);
   return (
     <li className={cn("flex gap-3 p-3", !row.checked && "opacity-60")}>
       <label className="flex min-h-11 min-w-8 items-start justify-center pt-3">
@@ -473,12 +489,16 @@ function ReviewRow({
           <Input
             aria-label="Nghĩa"
             placeholder="Nghĩa tiếng Việt"
-            value={existing ? (existing.meaning_vi ?? "") : row.meaning}
-            disabled={!!existing}
+            value={meaningLocked ? (existing!.meaning_vi ?? "") : row.meaning}
+            disabled={meaningLocked}
             onChange={(e) => onPatch({ meaning: e.target.value })}
           />
           {row.checking ? (
             <Loader2Icon className="text-muted-foreground size-4 shrink-0 animate-spin" />
+          ) : unstudied ? (
+            <Badge variant="outline" className="border-primary/40 text-primary shrink-0">
+              {existing!.status === "ignored" ? "Đã bỏ qua" : "Có trong HSK – chưa học"}
+            </Badge>
           ) : existing ? (
             <Badge variant="secondary" className="shrink-0">
               Đã có

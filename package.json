@@ -9,7 +9,8 @@
     "lint": "eslint",
     "test": "vitest run",
     "typecheck": "next typegen && tsc --noEmit",
-    "postinstall": "node scripts/copy-pdfjs-assets.mjs"
+    "postinstall": "node scripts/copy-pdfjs-assets.mjs",
+    "seed:hsk": "tsx --env-file=.env.local scripts/seed-hsk.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.15.0",
@@ -42,6 +43,7 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
     "tailwindcss": "4.3.3",
+    "tsx": "4.20.6",
     "typescript": "^5",
     "vitest": "^5.1.2"
   },

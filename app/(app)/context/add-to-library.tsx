@@ -12,6 +12,7 @@ import { errorMessage } from "@/lib/errors";
 import { normalizeTerm, toPinyin } from "@/lib/lang/zh";
 import { loadStudySettings } from "@/lib/settings";
 import { Scheduler } from "@/lib/srs/scheduler";
+import { isActiveStatus } from "@/lib/srs/status-change";
 
 /** Source label given to words added from the Context page. */
 export const CONTEXT_LABEL = "Ngữ cảnh";
@@ -28,17 +29,24 @@ async function addWords(sb: SupabaseClient, items: LibraryItem[], enqueue: (ids:
   if (byTerm.size === 0) return [];
   const settings = await loadStudySettings(sb);
   const scheduler = await Scheduler.create(settings.retention, settings.fsrsWeights);
+  // HSK catalog / ignored words already have a row: study them instead (PLAN §10.5).
+  const found = await findExistingWords(sb, [...byTerm.keys()]);
   const res = await importWords(sb, scheduler, {
-    newWords: [...byTerm].map(([term, it]) => ({
-      term,
-      reading: it.py?.trim() || toPinyin(term),
-      meaning_vi: it.vi?.trim() || null,
-    })),
+    newWords: [...byTerm]
+      .filter(([term]) => !found.has(term))
+      .map(([term, it]) => ({
+        term,
+        reading: it.py?.trim() || toPinyin(term),
+        meaning_vi: it.vi?.trim() || null,
+      })),
     existing: [],
+    promote: [...found.values()]
+      .filter((w) => !isActiveStatus(w.status))
+      .map((w) => ({ word: w, meaning: byTerm.get(w.term)?.vi ?? null })),
     label: CONTEXT_LABEL,
     kind: "manual",
   });
-  if (settings.autoEnrich) enqueue(res.addedIds);
+  if (settings.autoEnrich) enqueue([...res.addedIds, ...res.promotedIds]);
   return [...byTerm.keys()];
 }
 
@@ -52,7 +60,11 @@ export function useLibraryTerms(terms: string[]) {
     if (!key) return;
     let cancelled = false;
     findExistingWords(sb, key.split("|"))
-      .then((found) => !cancelled && setKnown(new Set(found.keys())))
+      .then(
+        (found) =>
+          !cancelled &&
+          setKnown(new Set([...found.values()].filter((w) => isActiveStatus(w.status)).map((w) => w.term))),
+      )
       .catch(() => undefined);
     return () => {
       cancelled = true;

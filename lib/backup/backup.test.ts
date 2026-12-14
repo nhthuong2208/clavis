@@ -17,6 +17,22 @@ const tables = (over: Record<string, unknown[]> = {}) => ({
 }) as never;
 
 describe("planRestore", () => {
+  it("restores pre-HSK backups as learning words, keeps a stored status", () => {
+    const backup = {
+      tables: tables({
+        words: [
+          { id: "w1", language: "zh", term: "注意" },
+          { id: "w2", language: "zh", term: "了解", status: "known" },
+        ],
+      }),
+    };
+    const plan = planRestore(backup, { words: [{ id: "seed1", language: "zh", term: "注意" }], cards: [], logs: [] });
+    expect(plan.words.map((w) => [w.id, w.status])).toEqual([
+      ["seed1", "learning"],
+      ["w2", "known"],
+    ]);
+  });
+
   it("is idempotent when restoring into the same data", () => {
     const backup = {
       tables: tables({

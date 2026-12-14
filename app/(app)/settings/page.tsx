@@ -13,6 +13,7 @@ import { AiSettings } from "./ai-settings";
 import { AiUsage } from "./ai-usage";
 import { DataSettings } from "./data-settings";
 import { FsrsSettings } from "./fsrs-settings";
+import { HskGlossSettings } from "./hsk-gloss-settings";
 import { StorageUsageCard } from "./storage-usage";
 import { StudySettingsForm } from "./study-settings-form";
 
@@ -45,6 +46,7 @@ export default function SettingsPage() {
         <Suspense fallback={<Skeleton className="h-96 w-full rounded-xl" />}>
           <AiSection />
         </Suspense>
+        <HskGlossSettings />
         <AiUsage />
         <StorageUsageCard />
         <DataSettings />
