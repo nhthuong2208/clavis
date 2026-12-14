@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeftIcon, CheckIcon, CircleHelpIcon, PartyPopperIcon, Undo2Icon, Volume2Icon, XIcon } from "lucide-react";
 import { toast } from "sonner";
-import { useEnrichQueue } from "@/components/enrich/enrich-queue";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSupabase } from "@/hooks/use-supabase";
@@ -35,7 +34,6 @@ const SWIPE = 80;
 /** PLAN §10.5 (2): one catalog word at a time → Biết / Chưa chắc / Không biết. */
 export function HskTriage({ level }: { level: HskLevel }) {
   const sb = useSupabase();
-  const { enqueue } = useEnrichQueue();
   const [words, setWords] = useState<Word[] | null>(null);
   const [index, setIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
@@ -98,17 +96,17 @@ export function HskTriage({ level }: { level: HskLevel }) {
       setTally((t) => ({ ...t, [choice]: t[choice] + 1 }));
       setIndex((i) => i + 1);
       setRevealed(false);
-      const { settings, scheduler } = ctx.current;
+      const { scheduler } = ctx.current;
       queueWrite(async () => {
         if (choice !== "unknown") {
           const res = await changeWordStatus(sb, scheduler, [current.id], choice);
           entry.undo = res.undo;
-          if (settings.autoEnrich && res.needEnrich.length) enqueue(res.needEnrich);
+          // No AI here: triaged words are enriched when they show up in a review (PLAN §10.7).
         }
         await saveHskState(sb, next);
       });
     },
-    [current, index, level, sb, enqueue, queueWrite],
+    [current, index, level, sb, queueWrite],
   );
 
   const undoLast = useCallback(() => {

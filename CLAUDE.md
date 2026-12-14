@@ -140,7 +140,7 @@
 - Từ mới theo lộ trình: cài đặt `newWordSource`, `hskLevel`; `loadReviewSession(..., { promoteWith: scheduler })`
   (chỉ trang Ôn tập) chuyển từ `catalog → learning` khi thiếu từ tự nạp (`pickRoadmapWords`, ưu tiên từ "Không biết"
   ở settings key `hsk`: `{ triage, priority }`). Không truyền `promoteWith` thì chỉ đếm (`roadmapPending`).
-- AI tiết kiệm: từ HSK chỉ `enrich` khi vào học (≤ 40 từ một lần, hoặc khi hiện trong phiên ôn); task `gloss`
+- AI tiết kiệm: từ HSK chỉ `enrich` khi vào học (đổi trạng thái ≤ 40 từ một lần ở Kho từ/trang cấp, hoặc khi hiện trong phiên ôn; lướt nhanh không gọi AI); task `gloss`
   (`/api/ai/gloss`, lô 50, chỉ điền nghĩa + Hán Việt còn trống) cho thẻ Cài đặt "Dịch nghĩa cho toàn bộ danh sách HSK".
 - Nạp từ: `findExistingWords` trả `status`; từ `catalog/ignored` → `importWords({ promote })` (không tạo dòng mới).
 - Trang `/hsk` (tiến độ từng cấp), `/hsk/[level]` (danh sách, đánh dấu cả cấp), `/hsk/[level]/triage` (lướt nhanh).
