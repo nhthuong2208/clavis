@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { HSK_LAST_ORDER, HSK_LEVELS, isHskLevel, type HskLevel } from "@/lib/hsk/levels";
+import { FILE_GROUP, HSK_LAST_ORDER, HSK_LEVELS, isHskLevel, type HskLevel, type RoadmapGroup } from "@/lib/hsk/levels";
+import { OUTSIDE_HSK_TAG } from "@/lib/import/vocab-merge";
 import { HSK_STATE_KEY, orderRoadmap, parseHskState, type HskState } from "@/lib/hsk/state";
 import { wordStatus } from "@/lib/srs/status";
 import { ACTIVE_STATUSES } from "@/lib/srs/status-change";
@@ -66,7 +67,7 @@ export async function loadLevelWords(sb: SupabaseClient, level: HskLevel) {
 /** Progress buckets of PLAN §10.8 (stacked bar). */
 export type LevelBucket = "mastered" | "learning" | "known" | "catalog";
 export type LevelProgress = {
-  level: HskLevel;
+  level: RoadmapGroup;
   total: number;
   counts: Record<LevelBucket, number>;
   ignored: number;
@@ -80,14 +81,19 @@ export function levelProgress(
   words: { id: string; hsk_level: string | null; status: WordListStatus }[],
   cards: Pick<Card, "word_id" | "card_type" | "fsrs">[],
 ): LevelProgress[] {
+  return HSK_LEVELS.map((level) => groupProgress(level, words.filter((w) => w.hsk_level === level), cards));
+}
+
+/** Progress of one group of words (an HSK level, or the words a file added outside the list). */
+export function groupProgress(
+  group: RoadmapGroup,
+  words: { id: string; status: WordListStatus }[],
+  cards: Pick<Card, "word_id" | "card_type" | "fsrs">[],
+): LevelProgress {
   const byWord = new Map<string, Pick<Card, "word_id" | "card_type" | "fsrs">[]>();
   for (const c of cards) byWord.set(c.word_id, [...(byWord.get(c.word_id) ?? []), c]);
-  const result = new Map<HskLevel, LevelProgress>(
-    HSK_LEVELS.map((level) => [level, { level, total: 0, counts: { mastered: 0, learning: 0, known: 0, catalog: 0 }, ignored: 0 }]),
-  );
+  const p: LevelProgress = { level: group, total: 0, counts: { mastered: 0, learning: 0, known: 0, catalog: 0 }, ignored: 0 };
   for (const w of words) {
-    if (!isHskLevel(w.hsk_level)) continue;
-    const p = result.get(w.hsk_level)!;
     if (w.status === "ignored") {
       p.ignored++;
       continue;
@@ -97,7 +103,33 @@ export function levelProgress(
     else if (wordStatus(byWord.get(w.id) ?? []) === "mastered") p.counts.mastered++;
     else p.counts[w.status]++;
   }
-  return [...result.values()];
+  return p;
+}
+
+const fileRank = (w: Word) => {
+  const level = w.extra?.file_level;
+  return (isHskLevel(level) ? HSK_LEVELS.indexOf(level) : 99) * 100_000 + Number(w.extra?.file_stt ?? 99_999);
+};
+
+/** PLAN §11.3: words added by a vocabulary file outside the HSK list, in file order, with their cards. */
+export async function loadFileGroupWords(sb: SupabaseClient) {
+  const words = (
+    await fetchAllRows<Word>((from, to) =>
+      sb.from("words").select("*").contains("tags", [OUTSIDE_HSK_TAG]).order("id").range(from, to),
+    )
+  ).sort((a, b) => fileRank(a) - fileRank(b) || a.term.localeCompare(b.term));
+  const cards: Card[] = [];
+  for (const part of chunk(words.map((w) => w.id), IN_CHUNK)) {
+    const { data, error } = await sb.from("cards").select("*").in("word_id", part);
+    if (error) throw error;
+    cards.push(...((data ?? []) as Card[]));
+  }
+  return { words, cards };
+}
+
+/** Words of an HSK level or of the file group. */
+export function loadGroupWords(sb: SupabaseClient, group: RoadmapGroup) {
+  return group === FILE_GROUP ? loadFileGroupWords(sb) : loadLevelWords(sb, group);
 }
 
 /** Data for the "Lộ trình HSK" page. */
@@ -117,7 +149,11 @@ export async function loadHskProgress(sb: SupabaseClient) {
         .range(from, to),
     ),
   ]);
-  return levelProgress(words, cards);
+  const levels = levelProgress(words, cards);
+  // The file group (PLAN §11.3) comes after HSK7–9 when a file added words outside the list.
+  const file = await loadFileGroupWords(sb);
+  if (file.words.length > 0) levels.push(groupProgress(FILE_GROUP, file.words, file.cards));
+  return levels;
 }
 
 /** "HSK4: 312/1.000 từ" on the Today page: words of the level that are learning or known. */

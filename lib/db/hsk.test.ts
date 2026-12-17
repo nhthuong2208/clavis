@@ -24,3 +24,36 @@ describe("levelProgress", () => {
     expect(hsk79.counts.catalog).toBe(1);
   });
 });
+
+describe("file group (PLAN §11.3)", () => {
+  it("lists words tagged 'ngoài HSK 2025' in file order and adds them after HSK7–9", async () => {
+    const { fakeSupabase } = await import("@/lib/test/fake-supabase");
+    const { loadFileGroupWords, loadHskProgress } = await import("./hsk");
+    const word = (id: string, status: string, tags: string[], extra: Record<string, unknown>, hsk_level: string | null = null) => ({
+      id,
+      term: id,
+      status,
+      tags,
+      extra,
+      hsk_level,
+    });
+    const sb = fakeSupabase(
+      {
+        words: [
+          word("x5", "catalog", ["file-hsk", "ngoài HSK 2025"], { file_level: "5", file_stt: 1 }),
+          word("x1b", "learning", ["file-hsk", "ngoài HSK 2025"], { file_level: "1", file_stt: 9 }),
+          word("x1a", "catalog", ["file-hsk", "ngoài HSK 2025"], { file_level: "1", file_stt: 3 }),
+          word("own", "learning", ["Bài 1"], {}),
+          word("h", "catalog", [], {}, "1"),
+        ],
+        cards: [],
+      },
+      { cards: { words: "word_id" } },
+    );
+    const { words } = await loadFileGroupWords(sb);
+    expect(words.map((w) => w.id)).toEqual(["x1a", "x1b", "x5"]);
+    const levels = await loadHskProgress(sb);
+    expect(levels.map((l) => l.level)).toEqual(["1", "2", "3", "4", "5", "6", "7-9", "ngoai"]);
+    expect(levels.at(-1)).toMatchObject({ total: 3, counts: { catalog: 2, learning: 1 } });
+  });
+});

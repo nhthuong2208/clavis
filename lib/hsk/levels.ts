@@ -30,6 +30,21 @@ export function hskLabel(level: HskLevel) {
   return `HSK${level.replace("-", "–")}`;
 }
 
+/**
+ * PLAN §11.3: words a vocabulary file added outside the HSK 2025 list (tag "ngoài HSK 2025"),
+ * shown on the roadmap as one extra group after HSK7–9 (`/hsk/ngoai`).
+ */
+export const FILE_GROUP = "ngoai" as const;
+export type RoadmapGroup = HskLevel | typeof FILE_GROUP;
+
+export function isRoadmapGroup(value: unknown): value is RoadmapGroup {
+  return value === FILE_GROUP || isHskLevel(value);
+}
+
+export function groupLabel(group: RoadmapGroup) {
+  return group === FILE_GROUP ? "Ngoài HSK 2025 (từ file)" : hskLabel(group);
+}
+
 /** Value for the free-text `words.level` column ("HSK4", "HSK7-9"). */
 export function levelColumn(level: HskLevel) {
   return `HSK${level}`;

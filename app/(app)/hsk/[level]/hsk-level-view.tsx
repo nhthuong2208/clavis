@@ -22,20 +22,29 @@ import {
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSupabase } from "@/hooks/use-supabase";
-import { levelProgress, loadLevelWords } from "@/lib/db/hsk";
+import { groupProgress, loadGroupWords } from "@/lib/db/hsk";
 import type { Card, Word, WordListStatus } from "@/lib/db/types";
 import { LIST_STATUS_LABEL } from "@/lib/db/word-status";
 import { errorMessage } from "@/lib/errors";
-import { hskLabel, type HskLevel } from "@/lib/hsk/levels";
+import { FILE_GROUP, groupLabel, hskLabel, isHskLevel, type RoadmapGroup } from "@/lib/hsk/levels";
 import { loadStudySettings, saveStudySettings, type StudySettings } from "@/lib/settings";
 import { wordStatus } from "@/lib/srs/status";
 import { cn } from "@/lib/utils";
 import { WordSheet } from "../../library/word-sheet";
 
 const PAGE_SIZE = 100;
+
+/** "HSK5·128": level and STT of a word in the vocabulary file (PLAN §11.3). */
+function fileOrder(word: Word) {
+  const level = word.extra?.file_level;
+  const stt = word.extra?.file_stt;
+  return [isHskLevel(level) ? hskLabel(level) : null, stt ?? null].filter((x) => x !== null).join("·");
+}
 const FILTERS: ("" | WordListStatus)[] = ["", "catalog", "learning", "known", "ignored"];
 
-export function HskLevelView({ level }: { level: HskLevel }) {
+export function HskLevelView({ level }: { level: RoadmapGroup }) {
+  const isFile = level === FILE_GROUP;
+  const label = groupLabel(level);
   const sb = useSupabase();
   const { version } = useEnrichQueue();
   const [data, setData] = useState<{ words: Word[]; cards: Card[] } | null>(null);
@@ -47,13 +56,13 @@ export function HskLevelView({ level }: { level: HskLevel }) {
 
   const reload = useCallback(async () => {
     try {
-      const [d, s] = await Promise.all([loadLevelWords(sb, level), loadStudySettings(sb)]);
+      const [d, s] = await Promise.all([loadGroupWords(sb, level), loadStudySettings(sb)]);
       setData(d);
       setSettings(s);
     } catch (e) {
-      toast.error(`Không tải được ${hskLabel(level)}: ${errorMessage(e)}`);
+      toast.error(`Không tải được ${label}: ${errorMessage(e)}`);
     }
-  }, [sb, level]);
+  }, [sb, level, label]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial load + refresh after AI batches
@@ -83,7 +92,7 @@ export function HskLevelView({ level }: { level: HskLevel }) {
     );
   }
 
-  const [progress] = levelProgress(data.words, data.cards).filter((p) => p.level === level);
+  const progress = groupProgress(level, data.words, data.cards);
   const catalogIds = data.words.filter((w) => w.status === "catalog").map((w) => w.id);
   const counts = Object.fromEntries(FILTERS.map((f) => [f, f ? data.words.filter((w) => w.status === f).length : data.words.length]));
   const filtered = items.filter((i) => !filter || i.word.status === filter);
@@ -91,6 +100,7 @@ export function HskLevelView({ level }: { level: HskLevel }) {
   const isCurrent = settings.hskLevel === level;
 
   async function makeCurrent() {
+    if (!isHskLevel(level)) return;
     try {
       const next = { ...settings!, hskLevel: level };
       await saveStudySettings(sb, next);
@@ -108,7 +118,7 @@ export function HskLevelView({ level }: { level: HskLevel }) {
           <ArrowLeftIcon className="size-4" /> Lộ trình HSK
         </Link>
         <div className="flex flex-wrap items-baseline gap-x-3">
-          <h1 className="text-2xl font-semibold tracking-tight">{hskLabel(level)}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{label}</h1>
           <span className="text-muted-foreground text-sm tabular-nums">
             {startedPercent(progress)}% · {(progress.total - progress.counts.catalog).toLocaleString("vi-VN")}/
             {progress.total.toLocaleString("vi-VN")} từ đã vào kho học
@@ -120,18 +130,20 @@ export function HskLevelView({ level }: { level: HskLevel }) {
         <LevelBar progress={progress} />
         <LevelLegend progress={progress} />
         <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:flex-wrap">
-          <Link
-            href={`/hsk/${level}/triage`}
-            className={cn(buttonVariants(), catalogIds.length === 0 && "pointer-events-none opacity-50")}
-            aria-disabled={catalogIds.length === 0}
-          >
-            <ZapIcon /> Lướt nhanh cấp này
-          </Link>
+          {!isFile && (
+            <Link
+              href={`/hsk/${level}/triage`}
+              className={cn(buttonVariants(), catalogIds.length === 0 && "pointer-events-none opacity-50")}
+              aria-disabled={catalogIds.length === 0}
+            >
+              <ZapIcon /> Lướt nhanh cấp này
+            </Link>
+          )}
           <Button variant="outline" disabled={catalogIds.length === 0 || statusChange.busy} onClick={() => setConfirmAll(true)}>
             {statusChange.busy ? <Loader2Icon className="animate-spin" /> : <CheckCheckIcon />}
-            Đánh dấu cả cấp đã biết…
+            Đánh dấu cả {isFile ? "nhóm" : "cấp"} đã biết…
           </Button>
-          {!isCurrent && (
+          {!isCurrent && !isFile && (
             <Button variant="ghost" onClick={makeCurrent}>
               Đặt làm cấp đang học
             </Button>
@@ -168,7 +180,9 @@ export function HskLevelView({ level }: { level: HskLevel }) {
               onClick={() => setOpenId(i.word.id)}
               className="hover:bg-muted/50 flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left transition-colors"
             >
-              <span className="text-muted-foreground w-12 shrink-0 text-xs tabular-nums">{i.word.hsk_order}</span>
+              <span className="text-muted-foreground w-12 shrink-0 text-xs tabular-nums">
+                {isFile ? fileOrder(i.word) : i.word.hsk_order}
+              </span>
               <span lang="zh" className="font-han min-w-14 text-xl">
                 {i.word.term}
               </span>
@@ -195,7 +209,7 @@ export function HskLevelView({ level }: { level: HskLevel }) {
       <AlertDialog open={confirmAll} onOpenChange={setConfirmAll}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Đánh dấu {hskLabel(level)} đã biết?</AlertDialogTitle>
+            <AlertDialogTitle>Đánh dấu {label} đã biết?</AlertDialogTitle>
             <AlertDialogDescription>
               {catalogIds.length.toLocaleString("vi-VN")} từ chưa học sẽ chuyển sang “Đã biết”. Mỗi từ có thẻ Nhận diện và
               Nhớ lại, lần ôn đầu rải đều trong 14–28 ngày tới. Từ đang học giữ nguyên. Bạn có thể hoàn tác ngay sau đó.

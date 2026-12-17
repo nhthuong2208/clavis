@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useSupabase } from "@/hooks/use-supabase";
 import { loadHskProgress, type LevelProgress } from "@/lib/db/hsk";
 import { errorMessage } from "@/lib/errors";
-import { HSK_LEVEL_SIZE, hskLabel } from "@/lib/hsk/levels";
+import { HSK_LEVEL_SIZE, groupLabel, hskLabel, isHskLevel } from "@/lib/hsk/levels";
 import { loadStudySettings, NEW_WORD_SOURCE_LABEL, type StudySettings } from "@/lib/settings";
 
 export function HskOverview() {
@@ -66,7 +66,7 @@ export function HskOverview() {
               className="hover:bg-muted/40 block space-y-3 rounded-xl border p-4 transition-colors"
             >
               <div className="flex items-center gap-2">
-                <h2 className="font-semibold">{hskLabel(p.level)}</h2>
+                <h2 className="font-semibold">{groupLabel(p.level)}</h2>
                 {p.level === settings.hskLevel && <Badge>Đang học</Badge>}
                 <span className="text-muted-foreground ml-auto text-sm tabular-nums">
                   {startedPercent(p)}% · {(p.total - p.counts.catalog).toLocaleString("vi-VN")}/
@@ -76,12 +76,20 @@ export function HskOverview() {
               </div>
               <LevelBar progress={p} />
               <LevelLegend progress={p} />
-              {(p.ignored > 0 || p.total + p.ignored !== HSK_LEVEL_SIZE[p.level]) && (
-                <p className="text-muted-foreground text-xs">
-                  {p.ignored > 0 && `${p.ignored.toLocaleString("vi-VN")} từ bỏ qua không tính. `}
-                  Đề cương có {HSK_LEVEL_SIZE[p.level].toLocaleString("vi-VN")} mục; từ đa âm chỉ tính ở cấp thấp nhất.
-                </p>
-              )}
+              {isHskLevel(p.level)
+                ? (p.ignored > 0 || p.total + p.ignored !== HSK_LEVEL_SIZE[p.level]) && (
+                    <p className="text-muted-foreground text-xs">
+                      {p.ignored > 0 && `${p.ignored.toLocaleString("vi-VN")} từ bỏ qua không tính. `}
+                      Đề cương có {HSK_LEVEL_SIZE[p.level].toLocaleString("vi-VN")} mục; từ đa âm chỉ tính ở cấp thấp
+                      nhất.
+                    </p>
+                  )
+                : (
+                    <p className="text-muted-foreground text-xs">
+                      Từ nạp từ file từ vựng nhưng không có trong đề cương HSK 2025 (nhãn “ngoài HSK 2025”).
+                      {p.ignored > 0 && ` ${p.ignored.toLocaleString("vi-VN")} từ bỏ qua không tính.`}
+                    </p>
+                  )}
             </Link>
           </li>
         ))}
