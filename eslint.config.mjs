@@ -14,6 +14,7 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // pdf.js assets copied from node_modules on install.
     "public/pdfjs/**",
+    "public/hanzi-data/**",
   ]),
 ]);
 

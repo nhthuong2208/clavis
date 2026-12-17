@@ -6,6 +6,15 @@ describe("normalizeTerm", () => {
     expect(normalizeTerm("認識")).toBe("认识");
     expect(normalizeTerm("乾淨")).toBe("干净");
   });
+  it("keeps 著 (zhù) where OpenCC would turn it into 着", () => {
+    expect(normalizeTerm("显著")).toBe("显著");
+    expect(normalizeTerm("顯著")).toBe("显著");
+    expect(normalizeTerm("著稱")).toBe("著称");
+    expect(normalizeTerm("专著")).toBe("专著");
+    expect(normalizeTerm("著名")).toBe("著名");
+    expect(normalizeTerm("看著")).toBe("看着");
+    expect(normalizeTerm("著急")).toBe("着急");
+  });
   it("trims non-Han characters at the edges and inner spaces", () => {
     expect(normalizeTerm("  1. 注意！ ")).toBe("注意");
     expect(normalizeTerm("注 意")).toBe("注意");

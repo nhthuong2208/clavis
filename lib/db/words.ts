@@ -162,13 +162,14 @@ export async function deleteWord(sb: SupabaseClient, id: string) {
   if (error) throw error;
 }
 
-/** "Học lại từ đầu": back to a single new `recognize` card (history in review_logs is kept). */
+/** "Học lại từ đầu": back to a single new `recognize` card (history in review_logs and the `write` card are kept). */
 export async function resetWordProgress(sb: SupabaseClient, scheduler: Scheduler, wordId: string) {
   const { error: delError } = await sb
     .from("cards")
     .delete()
     .eq("word_id", wordId)
-    .neq("card_type", "recognize");
+    .neq("card_type", "recognize")
+    .neq("card_type", "write"); // Luyện chữ keeps its own schedule (PLAN §11.4).
   if (delError) throw delError;
   const fsrs = scheduler.newCard(new Date());
   const { error } = await sb

@@ -53,7 +53,8 @@ export async function loadReviewSession(
       .order("id")
       .range(from, to),
   );
-  const reviewsDoneToday = todayLogs.length;
+  // Luyện chữ (`write`, PLAN §11.5) has its own limits; its reviews only bury the word for today.
+  const reviewsDoneToday = todayLogs.filter((l) => l.cards?.card_type !== "write").length;
   const newDoneToday = todayLogs.filter(
     (l) => l.state === State.New && l.cards?.card_type === "recognize",
   ).length;

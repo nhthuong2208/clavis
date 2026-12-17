@@ -43,3 +43,9 @@ next-env.d.ts
 
 # pdf.js assets copied from node_modules on install
 /public/pdfjs
+
+# personal data, never commit (PLAN §11.2)
+/data/private/
+
+# Hanzi Writer stroke data copied from node_modules on install (PLAN §11.6)
+/public/hanzi-data

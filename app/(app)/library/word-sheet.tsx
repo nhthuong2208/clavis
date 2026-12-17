@@ -221,6 +221,18 @@ function WordDetail({
                 Cách đọc khác: <span className="text-foreground">{otherReadings.join(", ")}</span>.
               </>
             )}
+            {typeof word.extra?.gloss_en === "string" && (
+              <>
+                {" "}
+                Tiếng Anh: <span className="text-foreground">{word.extra.gloss_en}</span>.
+              </>
+            )}
+            {typeof word.extra?.pinyin_alt === "string" && (
+              <>
+                {" "}
+                Pinyin trong file: <span className="text-foreground">{word.extra.pinyin_alt}</span>.
+              </>
+            )}
           </p>
         </section>
         <Separator />

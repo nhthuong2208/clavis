@@ -50,6 +50,7 @@ const CARD_LABEL: Record<CardType, string> = {
   cloze: "Điền vào câu",
   chunk: "Nói cụm",
   listen: "Nghe",
+  write: "Luyện chữ", // never in this queue (own page, PLAN §11.5)
 };
 
 const GRADE_UI: Record<Grade, { label: string; className: string }> = {

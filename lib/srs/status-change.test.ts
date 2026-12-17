@@ -25,6 +25,12 @@ async function setup() {
 const w = (id: string, status: WordListStatus) => ({ id, status });
 
 describe("planStatusChange", () => {
+  it("a word practised only in Luyện chữ still gets known cards (write cards don't count as reviews)", async () => {
+    const { scheduler, card, reviewed } = await setup();
+    const plan = planStatusChange([w("a", "catalog")], [card("a", "write", reviewed)], "known", { scheduler, now });
+    expect(plan.insert.map((c) => c.card_type)).toEqual(["recognize", "recall"]);
+  });
+
   it("catalog → learning creates one new recognize card", async () => {
     const { scheduler } = await setup();
     const plan = planStatusChange([w("a", "catalog")], [], "learning", { scheduler, now });

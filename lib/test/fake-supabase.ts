@@ -3,13 +3,18 @@
  * Supports the filters this app uses: eq / neq / in / lte / gte / not(col, "is", null) / or("a.op.v,…"),
  * order, limit, range, insert / upsert / update / delete. Embedded rows (`words` on a card) are joined
  * on select from `embeds` (e.g. { cards: { words: "word_id" } }); filters like `words.status` read them.
- * `col->>key` reads a JSON field as text.
+ * `col->>key` reads a JSON field as text, `col->key` as JSON; `alias:col->>key` in select() adds the field.
  */
 type Row = Record<string, unknown>;
 type Filter = (row: Row) => boolean;
 type Embeds = Record<string, Record<string, string>>;
 
 function read(row: Row, path: string): unknown {
+  if (!path.includes("->>") && path.includes("->")) {
+    const [col, key] = path.split("->");
+    const v = (read(row, col) as Row | null)?.[key];
+    return v === undefined ? null : v;
+  }
   const [col, jsonKey] = path.split("->>");
   let value: unknown = row;
   for (const part of col.split(".")) value = (value as Row | null)?.[part];
@@ -35,8 +40,9 @@ class Query {
   private payload: Row[] = [];
   private patch: Row = {};
   private upsertOpts: { onConflict?: string; ignoreDuplicates?: boolean } = {};
-  private single = false;
+  private singleRow = false;
   private head = false;
+  private aliases: [string, string][] = [];
 
   constructor(
     private db: Record<string, Row[]>,
@@ -46,14 +52,19 @@ class Query {
     db[table] ??= [];
   }
 
-  select(_cols?: string, opts?: { head?: boolean }) {
+  select(cols?: string, opts?: { head?: boolean }) {
     if (opts?.head) this.head = true;
+    for (const part of (cols ?? "").split(",")) {
+      const m = /^\s*(\w+):(\S+)\s*$/.exec(part);
+      if (m) this.aliases.push([m[1], m[2]]);
+    }
     return this;
   }
   eq(col: string, v: unknown) { this.filters.push((r) => eq(read(r, col), v)); return this; }
   neq(col: string, v: unknown) { this.filters.push((r) => !eq(read(r, col), v)); return this; }
   in(col: string, vs: unknown[]) { this.filters.push((r) => vs.some((v) => eq(read(r, col), v))); return this; }
   lte(col: string, v: unknown) { this.filters.push((r) => (read(r, col) as never) <= (v as never)); return this; }
+  gt(col: string, v: unknown) { this.filters.push((r) => (read(r, col) as never) > (v as never)); return this; }
   gte(col: string, v: unknown) { this.filters.push((r) => (read(r, col) as never) >= (v as never)); return this; }
   not(col: string, op: string, v: unknown) {
     if (op !== "is" || v !== null) throw new Error(`fake: not(${op}) unsupported`);
@@ -76,7 +87,8 @@ class Query {
   order(col: string, opts?: { ascending?: boolean }) { this.sorts.push({ col, asc: opts?.ascending !== false }); return this; }
   limit(n: number) { this.lim = n; return this; }
   range(from: number, to: number) { this.from = from; this.lim = to - from + 1; return this; }
-  maybeSingle() { this.single = true; return this; }
+  maybeSingle() { this.singleRow = true; return this; }
+  single() { this.singleRow = true; return this; }
   insert(rows: Row | Row[]) { this.op = "insert"; this.payload = [rows].flat(); return this; }
   upsert(rows: Row | Row[], opts: { onConflict?: string; ignoreDuplicates?: boolean } = {}) {
     this.op = "upsert"; this.payload = [rows].flat(); this.upsertOpts = opts; return this;
@@ -132,7 +144,10 @@ class Query {
         return (x < y ? -1 : x > y ? 1 : 0) * (s.asc ? 1 : -1);
       });
     }
-    return out.slice(this.from, this.lim === null ? undefined : this.from + this.lim);
+    out = out.slice(this.from, this.lim === null ? undefined : this.from + this.lim);
+    if (this.aliases.length)
+      out = out.map((r) => ({ ...r, ...Object.fromEntries(this.aliases.map(([a, path]) => [a, read(r, path)])) }));
+    return out;
   }
 
   then<A = Result, B = never>(
@@ -141,7 +156,7 @@ class Query {
   ): Promise<A | B> {
     try {
       const data = this.run();
-      const value: Result = { data: this.head ? null : this.single ? (data[0] ?? null) : data, error: null, count: data.length };
+      const value: Result = { data: this.head ? null : this.singleRow ? (data[0] ?? null) : data, error: null, count: data.length };
       return Promise.resolve(value).then(ok, bad);
     } catch (e) {
       return Promise.reject(e).then(ok, bad);

@@ -18,6 +18,9 @@ import { Scheduler } from "@/lib/srs/scheduler";
 import {
   enabledContextCardTypes,
   RETENTION_OPTIONS,
+  WRITE_SOURCES,
+  WRITE_SOURCE_LABEL,
+  type WriteSource,
   NEW_WORD_SOURCES,
   NEW_WORD_SOURCE_LABEL,
   type NewWordSource,
@@ -200,6 +203,74 @@ export function StudySettingsForm() {
               onChange={(v) => setSettings({ ...settings, autoEnrich: v })}
               label="Tự bổ sung AI sau khi nạp từ"
             />
+            <fieldset className="space-y-3 rounded-lg border p-3">
+              <legend className="px-1 text-sm font-medium">Luyện chữ (nhìn nghĩa → ra chữ)</legend>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="writeNewPerDay">Từ mới mỗi ngày</Label>
+                  <Input
+                    id="writeNewPerDay"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={100}
+                    value={settings.writeNewPerDay}
+                    onChange={(e) => setSettings({ ...settings, writeNewPerDay: e.target.valueAsNumber })}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="writeMaxReviews">Lượt ôn tối đa/ngày</Label>
+                  <Input
+                    id="writeMaxReviews"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={1000}
+                    value={settings.writeMaxReviews}
+                    onChange={(e) => setSettings({ ...settings, writeMaxReviews: e.target.valueAsNumber })}
+                  />
+                </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-[1fr_10rem]">
+                <div className="space-y-1.5">
+                  <Label htmlFor="writeSource">Thứ tự từ mới</Label>
+                  <NativeSelect
+                    id="writeSource"
+                    value={settings.writeSource}
+                    onChange={(e) => setSettings({ ...settings, writeSource: e.target.value as WriteSource })}
+                  >
+                    {WRITE_SOURCES.map((s) => (
+                      <option key={s} value={s}>
+                        {WRITE_SOURCE_LABEL[s]}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="writeStartLevel">Cấp bắt đầu</Label>
+                  <NativeSelect
+                    id="writeStartLevel"
+                    value={settings.writeStartLevel}
+                    onChange={(e) => setSettings({ ...settings, writeStartLevel: e.target.value as HskLevel })}
+                  >
+                    {HSK_LEVELS.map((l) => (
+                      <option key={l} value={l}>
+                        {hskLabel(l)}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </div>
+              </div>
+              <ToggleRow
+                checked={settings.writeShowPinyin}
+                onChange={(v) => setSettings({ ...settings, writeShowPinyin: v })}
+                label="Hiện pinyin cùng nghĩa"
+              />
+              <p className="text-muted-foreground text-xs">
+                Từ đang học / đã biết chưa luyện chữ được lấy trước, rồi tới lộ trình từ cấp bắt đầu. Thẻ Luyện chữ có
+                lịch ôn riêng và không trộn vào trang Ôn tập; một từ không ôn cả hai trong cùng một ngày.
+              </p>
+            </fieldset>
             <div className="space-y-1.5">
               <Label htmlFor="keepSourceFiles">File gốc khi nạp từ ảnh / PDF</Label>
               <NativeSelect

@@ -557,3 +557,84 @@ create index on words (hsk_level, hsk_order);
 
 **Prompt mẫu cho Claude Code:**
 > Đọc mục 10 trong PLAN.md và thực hiện Giai đoạn 7 theo thứ tự: 10.2 (tải và kiểm tra dữ liệu HSK 2025, lưu vào repo) → 10.3 (migration) → 10.9 (script seed + test) → 10.4 → 10.5 → 10.6 → 10.8 → 10.7. Trước khi bắt đầu, cho mình xem cột dữ liệu và số từ từng cấp của nguồn bạn chọn để mình xác nhận. Không thay đổi logic FSRS và các luồng nạp từ hiện có, ngoài những gì mục 10 yêu cầu.
+
+---
+
+## 11. Giai đoạn 8: Nạp file từ vựng HSK (Excel) + Luyện chữ Hán (cập nhật 17/12/2026)
+
+> Thực hiện sau Giai đoạn 7. Mọi thay đổi đều **thêm vào**; ôn tập FSRS hiện có giữ nguyên.
+
+### 11.1 Dữ liệu đầu vào
+- Người dùng có **một file Excel (.xlsx)**, **mỗi sheet là một cấp** (HSK1 → HSK9, hoặc HSK7–9 gộp). Cột giống mẫu:
+
+| STT | Từ vựng | Pinyin | Nghĩa | Tiếng Anh |
+|---|---|---|---|---|
+| 390 | 那时候 | nà shí hou | lúc đó, khi đó | at that time |
+| 391 | 那样 | nà yàng | như vậy | that kind; like that; such |
+| 392 | 南方 | nán fāng | miền Nam, phương Nam | south |
+| 393 | 难过 | nánguò | buồn bã | sorry, sad |
+
+- Đặc điểm cần xử lý:
+  - **Cấp HSK lấy từ tên sheet** (`HSK1`, `HSK 4`, `Cấp 7-9`…); không đoán được thì hỏi người dùng ghép tay.
+  - Dòng tiêu đề có thể không nằm ở dòng 1 (có thể có dòng tiêu đề lớn hoặc dòng trống phía trên): tự tìm dòng chứa "Từ vựng"/"Pinyin".
+  - Tên cột có thể khác nhau giữa các sheet: nhận diện không phân biệt hoa thường, bỏ dấu; cột **Hán Việt** và **Loại từ** nếu có thì đọc, không có thì để trống.
+  - Pinyin **không đồng nhất** về dấu cách ("nà shí hou" / "nánguò").
+  - "Nghĩa" có nhiều nghĩa cách nhau bằng dấu phẩy; "Tiếng Anh" dùng `,` hoặc `;`.
+  - Bỏ qua dòng trống, dòng không có chữ Hán, ô gộp (merged cell) dùng làm tiêu đề nhóm.
+
+### 11.2 Đọc file Excel
+- Đặt file tại `data/private/hanzii/hsk.xlsx`. **Bảo vệ dữ liệu:** thêm `data/private/` vào `.gitignore`; đây là dữ liệu chỉ dùng cá nhân, **không commit lên repo**.
+- Module `lib/import/xlsx-vocab.ts` (dùng `exceljs` hoặc `xlsx`/SheetJS), dùng chung cho script và UI: đọc mọi sheet → danh sách dòng chuẩn hoá `{ stt, term, pinyin, meaning_vi, gloss_en, han_viet, pos, level, sheet }` + **báo cáo** từng sheet: số dòng đọc được, STT bị thiếu/nhảy, dòng bị bỏ qua (kèm lý do), từ trùng giữa các sheet.
+- Hai cách chạy:
+  1. **Script:** `pnpm import:vocab data/private/hanzii/hsk.xlsx [--dry-run]`.
+  2. **Giao diện:** màn hình Nạp từ có thêm nguồn **"File từ vựng (Excel/CSV)"**: chọn file → xem danh sách sheet và cấp nhận diện được → bước **ghép cột** (đã đoán sẵn, sửa được) → xem trước 20 dòng mỗi sheet → báo cáo dry-run → bấm "Nạp". App nhớ cách ghép cột cho lần sau.
+- Từ trùng giữa các sheet: giữ cấp thấp nhất, gộp nghĩa không trùng.
+
+### 11.3 Gộp vào kho (theo chữ Hán đã chuẩn hoá)
+Qua script hoặc UI ở 11.2, **luôn chạy thử (dry-run) trước**, in báo cáo, rồi mới ghi:
+
+| Trường hợp | Xử lý |
+|---|---|
+| Từ **đã có** trong 11.000 từ HSK 2025 | **Chỉ điền ô còn trống**: `meaning_vi`, `extra.gloss_en`, `extra.han_viet`, `pos`. Không ghi đè dữ liệu người dùng đã sửa tay. Giữ `reading` (pinyin) của đề cương; nếu pinyin trong file khác (so sau khi bỏ dấu cách và viết thường) thì lưu vào `extra.pinyin_alt` |
+| Từ **chưa có** (ngoài 11.000 từ) | **Thêm mới**: `status = 'catalog'`, `hsk_level = null`, nhãn `file-hsk` + `ngoài HSK 2025` |
+| Mọi từ | Lưu `extra.file_level` (cấp theo sheet) và `extra.file_stt`; `extra.meaning_source = 'file'` |
+
+- Chuẩn hoá pinyin khi lưu: bỏ khoảng trắng thừa, viết thường, giữ dấu thanh.
+- Từ đã có nghĩa tiếng Việt thì **không cần AI để dịch nghĩa**; AI chỉ còn dùng cho cụm từ và câu ví dụ (theo mục 10.7).
+- Báo cáo cuối: số từ khớp, số từ mới, số từ có pinyin khác, số dòng lỗi. Danh sách từ mới hiển thị trong Kho từ qua bộ lọc "ngoài HSK 2025".
+- Chạy lại nhiều lần không tạo trùng, không thay đổi dữ liệu đã có.
+
+### 11.4 Chế độ "Luyện chữ Hán" (nhìn nghĩa → ra chữ)
+**Loại thẻ mới `write`** (thêm vào ràng buộc `cards.card_type`), lịch ôn FSRS riêng. **Dạng bài tự khó dần theo stability (S) của thẻ:**
+
+| Mức nhớ | Dạng bài | Mô tả |
+|---|---|---|
+| Thẻ mới / S < 3 ngày | **Chọn chữ** | Cho nghĩa tiếng Việt (+ pinyin tuỳ chọn) → chọn 1 trong 4 đáp án. Đáp án nhiễu **giống mặt chữ**: cùng thành phần/bộ thủ (待/持/特, 已/己); với từ nhiều chữ thì chỉ đổi 1 chữ |
+| S 3–10 ngày | **Ghép chữ** | Chọn đúng **từng chữ theo thứ tự** từ lưới 8–12 chữ xáo trộn (có chữ nhiễu giống mặt) |
+| S 10–30 ngày | **Gõ chữ** | Gõ bằng bộ gõ pinyin của máy; so sánh chữ Hán sau khi chuẩn hoá |
+| S ≥ 30 ngày | **Viết tay** | Viết từng nét bằng **Hanzi Writer** (chế độ quiz): sai một nét 3 lần thì hiện gợi ý nét đó |
+
+- **Tự chấm điểm FSRS:** đúng ngay và nhanh (< 8 giây) = Easy · đúng ngay = Good · sai 1–2 lần hoặc dùng gợi ý = Hard · sai hẳn hoặc bấm "Chịu" = Again. Người dùng có thể đổi điểm trước khi sang thẻ tiếp theo.
+- **Sau mỗi thẻ:** hiện chữ đúng, **Hán Việt**, pinyin, phát âm, hoạt ảnh thứ tự nét (Hanzi Writer).
+- **Chữ không có dữ liệu nét** thì chuyển sang dạng "Gõ chữ".
+- **Theo dõi chữ hay nhầm:** ghi lại cặp (chữ đúng, chữ đã chọn nhầm) vào `extra.confusions`; định kỳ tạo phiên "Chữ hay nhầm" luyện riêng.
+- **Chạy nhanh 60 giây (tuỳ chọn):** chỉ dạng Chọn chữ, kết quả vẫn ghi vào FSRS (lần trả lời đầu tiên của mỗi thẻ). Hiện chuỗi đúng và điểm của ngày.
+
+### 11.5 Lộ trình & cài đặt cho Luyện chữ
+- Cài đặt riêng: **từ mới/ngày** (mặc định 10), **lượt ôn tối đa/ngày**, **cấp bắt đầu** (mặc định HSK1), **nguồn**: theo thứ tự HSK 2025 / theo STT trong file Excel.
+- Từ được đưa vào Luyện chữ: theo lộ trình đã chọn, cộng thêm từ `known` và `learning` **chưa có thẻ `write`** (biết nghĩa chưa chắc đã viết được chữ).
+- Thẻ `write` đi **hàng đợi riêng** (trang "Luyện chữ"), không trộn với hàng đợi ôn hiện tại. Trang Hôm nay hiện thêm số thẻ Luyện chữ cần ôn.
+- Không ôn thẻ `write` và thẻ `recall` của cùng một từ trong cùng ngày (bury siblings như mục 4.2).
+
+### 11.6 Kỹ thuật
+- **Hanzi Writer** (`hanzi-writer`, MIT) + dữ liệu nét `hanzi-writer-data` (từ dự án Make Me a Hanzi, khoảng 9.000 chữ, giấy phép Arphic Public License): tải theo từng chữ khi cần, cache trên trình duyệt (dùng được offline khi đã cài PWA).
+- **Đáp án nhiễu giống mặt chữ:** dùng dữ liệu phân tách thành phần chữ (`dictionary.txt` của Make Me a Hanzi). Tạo sẵn `data/chars/similar.json` (mỗi chữ có khoảng 10 chữ giống nhất: cùng thành phần, cùng bộ thủ, số nét gần nhau). **Không dùng AI.**
+- Trên điện thoại: vùng viết tay tối thiểu 280×280, chặn cuộn trang khi đang viết, có nút "Viết lại".
+
+### 11.7 Kiểm thử
+- Đọc Excel: test với file mẫu nhỏ có nhiều sheet, tiêu đề không ở dòng 1, tên cột khác nhau, ô trống, ô gộp; số dòng khớp STT; nhận diện cấp từ tên sheet.
+- Import: dry-run không ghi gì; chạy 2 lần không tạo trùng; không ghi đè trường đã sửa tay; từ ngoài danh sách được thêm với đúng nhãn.
+- Luyện chữ: chuyển dạng bài đúng theo S; quy tắc tự chấm điểm; đáp án nhiễu không bao giờ trùng đáp án đúng; chữ thiếu dữ liệu nét chuyển sang dạng Gõ chữ.
+
+**Prompt mẫu cho Claude Code:**
+> Đọc mục 11 trong PLAN.md và thực hiện Giai đoạn 8 theo thứ tự: 11.2 (module đọc Excel + script, `data/private` trong `.gitignore`) → chạy dry-run trên `data/private/hanzii/hsk.xlsx` và cho mình xem báo cáo từng sheet → 11.3 (gộp vào kho; cho mình xem báo cáo trước khi ghi thật) → UI nạp Excel ở 11.2 → 11.4 → 11.5 → 11.6 → 11.7. Không thay đổi hàng đợi ôn và logic FSRS hiện có, ngoài những gì mục 11 yêu cầu.

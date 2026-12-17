@@ -2,6 +2,7 @@ import {
   HouseIcon,
   LibraryBigIcon,
   MapIcon,
+  PenLineIcon,
   MessagesSquareIcon,
   RepeatIcon,
   SettingsIcon,
@@ -20,8 +21,11 @@ export const MAIN_NAV: NavItem[] = [
   { href: "/context", label: "Ngữ cảnh", icon: MessagesSquareIcon },
 ];
 
-/** Desktop sidebar only; on mobile it is reached from Kho từ and the Today page. */
-export const EXTRA_NAV: NavItem[] = [{ href: "/hsk", label: "Lộ trình HSK", icon: MapIcon }];
+/** Desktop sidebar only; on mobile they are reached from the Today page (and Kho từ for the HSK roadmap). */
+export const EXTRA_NAV: NavItem[] = [
+  { href: "/write", label: "Luyện chữ", icon: PenLineIcon },
+  { href: "/hsk", label: "Lộ trình HSK", icon: MapIcon },
+];
 
 /** On mobile, Settings sits in the top-right corner instead. */
 export const SETTINGS_NAV: NavItem = { href: "/settings", label: "Cài đặt", icon: SettingsIcon };

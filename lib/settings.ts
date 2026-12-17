@@ -15,6 +15,14 @@ export const NEW_WORD_SOURCE_LABEL: Record<NewWordSource, string> = {
   hsk: "Chỉ theo lộ trình HSK",
 };
 
+/** PLAN §11.5: order of new words in Luyện chữ. */
+export const WRITE_SOURCES = ["hsk", "file"] as const;
+export type WriteSource = (typeof WRITE_SOURCES)[number];
+export const WRITE_SOURCE_LABEL: Record<WriteSource, string> = {
+  hsk: "Theo thứ tự HSK 2025",
+  file: "Theo STT trong file Excel",
+};
+
 export const studySettingsSchema = z.object({
   /** Learner level, used in every AI prompt (Phase 3+). */
   level: z.string().trim().min(1).max(60),
@@ -39,6 +47,12 @@ export const studySettingsSchema = z.object({
   hskLevel: z.enum(HSK_LEVELS),
   /** PLAN §9.3: store compressed images of imported photos / PDF pages, or nothing. */
   keepSourceFiles: z.enum(["compressed", "none"]),
+  /** PLAN §11.5: Luyện chữ (write cards) — new words and reviews per day, start level, order, pinyin hint. */
+  writeNewPerDay: z.number().int().min(0).max(100),
+  writeMaxReviews: z.number().int().min(1).max(1000),
+  writeStartLevel: z.enum(HSK_LEVELS),
+  writeSource: z.enum(WRITE_SOURCES),
+  writeShowPinyin: z.boolean(),
 });
 
 export type StudySettings = z.infer<typeof studySettingsSchema>;
@@ -56,6 +70,11 @@ export const DEFAULT_STUDY_SETTINGS: StudySettings = {
   keepSourceFiles: "compressed",
   newWordSource: "imported_then_hsk",
   hskLevel: "4",
+  writeNewPerDay: 10,
+  writeMaxReviews: 100,
+  writeStartLevel: "1",
+  writeSource: "hsk",
+  writeShowPinyin: true,
   fsrsWeights: null,
   fsrsTrainedAt: null,
   fsrsTrainedReviews: null,

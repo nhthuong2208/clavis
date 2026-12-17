@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2Icon, FileTextIcon, FileUpIcon, ImageIcon, Loader2Icon, SparklesIcon, TypeIcon } from "lucide-react";
+import { CheckCircle2Icon, FileSpreadsheetIcon, FileTextIcon, FileUpIcon, ImageIcon, Loader2Icon, SparklesIcon, TypeIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -27,6 +27,7 @@ import { ExtractModeSelect } from "./extract-mode-select";
 import { ExtractProgress } from "./extract-progress";
 import { ImageSource } from "./image-source";
 import { PdfSource } from "./pdf-source";
+import { VocabFileSource } from "./vocab-file-source";
 
 type Row = {
   key: number;
@@ -45,13 +46,15 @@ type Step = "input" | "extracting" | "review" | "done";
 /** PLAN §10.5: an HSK catalog word (or an ignored one) found while importing → study it instead of adding a row. */
 const isUnstudied = (w: ExistingWord | null) => w?.status === "catalog" || w?.status === "ignored";
 const isInLibrary = (w: ExistingWord | null) => !!w && !isUnstudied(w);
-type SourceTab = "text" | "image" | "pdf";
+type SourceTab = "text" | "image" | "pdf" | "vocab";
 type SourceKind = ImportInput["kind"];
 
 const TABS: { id: SourceTab; label: string; icon: typeof TypeIcon }[] = [
   { id: "text", label: "Văn bản", icon: TypeIcon },
   { id: "image", label: "Ảnh", icon: ImageIcon },
   { id: "pdf", label: "PDF", icon: FileTextIcon },
+  // PLAN §11.2: vocabulary list files (Excel/CSV) go straight into the library, no review rows.
+  { id: "vocab", label: "File từ", icon: FileSpreadsheetIcon },
 ];
 
 const SAMPLE = `注意 chú ý
@@ -351,7 +354,7 @@ export function ImportFlow() {
 
   return (
     <div className="space-y-4">
-      <div role="tablist" aria-label="Nguồn" className="bg-muted grid grid-cols-3 gap-1 rounded-lg p-1">
+      <div role="tablist" aria-label="Nguồn" className="bg-muted grid grid-cols-4 gap-1 rounded-lg p-1">
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -371,6 +374,7 @@ export function ImportFlow() {
       </div>
       {tab === "image" && <ImageSource onStart={(jobs) => startExtract("image", jobs)} />}
       {tab === "pdf" && <PdfSource onStart={(jobs) => startExtract("pdf", jobs)} />}
+      {tab === "vocab" && <VocabFileSource />}
       {tab === "text" && (
         <TextTab>
       <div className="space-y-2">

@@ -6,6 +6,7 @@ import { isHskLevel } from "@/lib/hsk/levels";
 import { ACTIVE_STATUSES } from "@/lib/srs/status-change";
 import { loadLevelSummary } from "./hsk";
 import { loadTodayCounts } from "./review";
+import { loadWriteCounts } from "./write";
 import type { Card, Word, WordContext } from "./types";
 import { fetchAllRows } from "./words";
 
@@ -15,11 +16,17 @@ export type Dashboard = Awaited<ReturnType<typeof loadDashboard>>;
 
 /** Everything the Today page shows (PLAN §4.4). */
 export async function loadDashboard(sb: SupabaseClient, settings: StudySettings, now = new Date()) {
-  const [counts, cards, logs, recentRes, hsk] = await Promise.all([
+  const [counts, cards, logs, recentRes, hsk, write] = await Promise.all([
     loadTodayCounts(sb, settings, now),
     // Only words being studied: catalog / ignored words are left out (PLAN §10.4).
     fetchAllRows<Card>((f, to) =>
-      sb.from("cards").select("*, words!inner(status)").in("words.status", ACTIVE_STATUSES).order("id").range(f, to),
+      sb
+        .from("cards")
+        .select("*, words!inner(status)")
+        .in("words.status", ACTIVE_STATUSES)
+        .neq("card_type", "write") // Luyện chữ has its own counts (PLAN §11.5).
+        .order("id")
+        .range(f, to),
     ),
     fetchAllRows<{ reviewed_at: string }>((f, to) =>
       sb
@@ -36,6 +43,8 @@ export async function loadDashboard(sb: SupabaseClient, settings: StudySettings,
       .order("created_at", { ascending: false })
       .limit(8),
     isHskLevel(settings.hskLevel) ? loadLevelSummary(sb, settings.hskLevel) : null,
+    // PLAN §11.5: Luyện chữ cards to do today (its own queue).
+    loadWriteCounts(sb, settings, now).catch(() => null),
   ]);
   if (recentRes.error) throw recentRes.error;
 
@@ -71,5 +80,6 @@ export async function loadDashboard(sb: SupabaseClient, settings: StudySettings,
     wordOfDay,
     /** "HSK4: 312/1.000 từ" (PLAN §10.8); null before the HSK list is seeded. */
     hsk: hsk && hsk.total > 0 ? hsk : null,
+    write,
   };
 }

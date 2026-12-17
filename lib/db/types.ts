@@ -1,6 +1,7 @@
 import type { StoredFsrsCard, StoredRevlog } from "@/lib/srs/scheduler";
 
-export type CardType = "recognize" | "recall" | "cloze" | "chunk" | "listen";
+/** `write` = Luyện chữ (PLAN §11.4): its own queue on /write, never in the review session. */
+export type CardType = "recognize" | "recall" | "cloze" | "chunk" | "listen" | "write";
 export type ContextKind = "chunk" | "example" | "dialog_line";
 
 export type WordExtra = {

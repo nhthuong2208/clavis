@@ -4,7 +4,7 @@
 
 - Tên app: CLAVIS (Contextual Learning And Vocabulary In Spaced repetition). Repo/package: `clavis`.
 - Đọc PLAN.md trước khi làm. Chỉ làm giai đoạn được yêu cầu. Đã xong: Giai đoạn 1 (khung, dữ liệu, đăng nhập), Giai đoạn 2 (kho từ, nhập tay/CSV, ôn FSRS), Giai đoạn 3 (AI Router, `enrich`, thẻ cloze/chunk), Giai đoạn 4 (nạp từ ảnh/PDF, `extract`), Giai đoạn 5 (trang Ngữ cảnh: `compare`, `drill`, `grade`, `dialog`), Giai đoạn 6 (thống kê, PWA offline, backup/xuất nhập, thẻ listen, tối ưu FSRS, LanguagePack), Giai đoạn 7
-  (kho từ HSK 3.0 dựng sẵn, PLAN §10).
+  (kho từ HSK 3.0 dựng sẵn, PLAN §10), Giai đoạn 8 (nạp file từ vựng Excel + Luyện chữ, PLAN §11).
 - UI và nội dung hiển thị bằng tiếng Việt; code, tên biến, comment, commit bằng tiếng Anh.
 - Package manager: **pnpm**. Trước khi báo xong chạy: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
 
@@ -145,6 +145,33 @@
 - Nạp từ: `findExistingWords` trả `status`; từ `catalog/ignored` → `importWords({ promote })` (không tạo dòng mới).
 - Trang `/hsk` (tiến độ từng cấp), `/hsk/[level]` (danh sách, đánh dấu cả cấp), `/hsk/[level]/triage` (lướt nhanh).
   Test DB dùng `lib/test/fake-supabase.ts` (giả lập query builder trong bộ nhớ).
+
+## Giai đoạn 8: file từ vựng Excel + Luyện chữ (PLAN §11)
+- Dữ liệu cá nhân ở `data/private/` (git-ignored, **không commit**).
+- Đọc file: `lib/import/xlsx-vocab.ts` (dùng chung script + UI): `readXlsxSheets` (exceljs, import động) / `csvToSheet`
+  → `parseVocabSheets(sheets, { columns, levels, groups })` → dòng chuẩn hoá + báo cáo từng sheet (dòng tiêu đề tự tìm,
+  cột đoán theo tên không dấu, cấp từ tên sheet hoặc cột "Cấp…", lọc theo cột "Phân loại", từ trùng giữ cấp thấp nhất và
+  gộp nghĩa, xoá chữ ký từ điển dính trong ô).
+- Gộp vào kho: `planVocabMerge` (`lib/import/vocab-merge.ts`, thuần) + `applyVocabMerge` (`lib/db/vocab-import.ts`, thử lại
+  khi rớt mạng). Chỉ điền ô trống; `extra.gloss_en`, `extra.pinyin_alt`, `extra.file_level`, `extra.file_stt`,
+  `extra.meaning_source = 'file'`; từ mới: `catalog`, nhãn `file-hsk` + `ngoài HSK 2025`. Luôn dry-run trước.
+  Script `pnpm import:vocab`; UI tab "File từ" (`app/(app)/import/vocab-file-source.tsx`, nhớ cách ghép cột ở settings
+  key `vocab_import`).
+- `normalizeTerm` giữ 著 trong các từ đọc zhù (OpenCC đổi nhầm sang 着): danh sách `ZHU_WORDS` ở `lib/lang/zh.ts`.
+- Thẻ `write` (Luyện chữ, trang `/write`): hàng đợi riêng `loadWriteSession` (`lib/db/write.ts`), giới hạn riêng
+  (`writeNewPerDay`, `writeMaxReviews`), từ mới: từ learning/known chưa có thẻ write trước, rồi lộ trình (`writeSource`
+  hsk|file, `writeStartLevel`; `lib/write/roadmap.ts`). Trang Ôn tập **không** lấy thẻ write (`ENABLED_CARD_TYPES`), không
+  tính lượt write vào giới hạn ôn, nhưng một từ đã luyện chữ hôm nay bị bury ở trang Ôn tập và ngược lại.
+  Thống kê/tiến độ (`stats.ts`, `wordStatus`, `planStatusChange`) bỏ qua thẻ write.
+- Dạng bài theo S (`lib/write/exercise.ts`): mới/S<3 Chọn chữ · 3–10 Ghép chữ · 10–30 Gõ chữ · ≥30 Viết tay (thiếu dữ
+  liệu nét → Gõ chữ). Tự chấm `autoGrade` (đúng ngay & < 8 s = Easy …), người học đổi được trước khi sang thẻ.
+  Chữ chọn nhầm ghi vào `words.extra.confusions` (`recordConfusions`); phiên "Chữ hay nhầm" không đụng FSRS.
+  Chạy nhanh 60 giây: chỉ Chọn chữ, lần trả lời đầu ghi FSRS (đúng = Good, sai = Again).
+- Hanzi Writer chỉ import động phía client (`components/write/*`); dữ liệu nét ở `/hanzi-data/<chữ>.json`
+  (`scripts/copy-hanzi-data.mjs` khi postinstall, miễn trong `proxy.ts`, SW cache-first cache `clavis-hanzi`).
+  Màu truyền dạng hex (`writerColors`) vì thư viện không đọc được CSS variable.
+- Đáp án nhiễu: `data/chars/similar.json` (3.088 chữ HSK → ~10 chữ giống mặt chữ), tạo bằng `pnpm build:similar`
+  từ `dictionary.txt` của Make Me a Hanzi (LGPL; xem `data/chars/SOURCE.md`). Không dùng AI.
 
 ## Ôn tập (PLAN §4.2)
 - Ngày học bắt đầu lúc 04:00 giờ máy (`lib/srs/day.ts`). Mỗi từ tối đa 1 thẻ/ngày (bury siblings).

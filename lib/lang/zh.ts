@@ -17,8 +17,21 @@ export function isHanOnly(text: string) {
   return text.length > 0 && /^[\p{Script=Han}〇]+$/u.test(text);
 }
 
+/**
+ * OpenCC treats 著 as the traditional form of 着, but in these words it is the standard simplified
+ * 著 (zhù): 显著, 著名, 专著… Restored after conversion. Words where 着 is also valid (合着, 有着,
+ * 大着) are left out on purpose.
+ */
+const ZHU_WORDS = [
+  "显著", "著称", "专著", "土著", "编著", "原著", "论著", "卓著", "著名", "著作", "名著", "巨著",
+  "遗著", "译著", "拙著", "昭著", "著述", "著书", "著者", "著录", "撰著", "杰著",
+];
+const ZHU_FIXES = ZHU_WORDS.map((w) => [w.replace(/著/g, "着"), w] as const);
+
 export function toSimplified(text: string) {
-  return twToSimplified(toSimplifiedRaw(text));
+  let out = twToSimplified(toSimplifiedRaw(text));
+  if (out.includes("着")) for (const [wrong, right] of ZHU_FIXES) out = out.replaceAll(wrong, right);
+  return out;
 }
 
 /**

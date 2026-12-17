@@ -2,11 +2,16 @@
  * - /_next/static/* (hashed, immutable): cache-first.
  * - Page navigations: network-first; the last good HTML of each page is kept so the
  *   app shell opens offline. Review data itself lives in IndexedDB (lib/offline).
+ * - /hanzi-data/* (stroke data, one JSON per character, PLAN §11.6): cache-first in its own cache,
+ *   so characters practised once can be written offline.
  * - Everything else (API routes, Supabase, RSC payloads) is left to the network.
  */
-const VERSION = "v1";
+const VERSION = "v2";
 const STATIC_CACHE = `clavis-static-${VERSION}`;
 const PAGE_CACHE = `clavis-pages-${VERSION}`;
+// Stroke data never changes for a given character: not versioned, so updates keep it.
+const HANZI_CACHE = "clavis-hanzi";
+const MAX_HANZI_ENTRIES = 4000;
 const OFFLINE_PAGES = ["/", "/review"];
 const MAX_STATIC_ENTRIES = 300;
 
@@ -15,7 +20,7 @@ self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
-      const keep = new Set([STATIC_CACHE, PAGE_CACHE]);
+      const keep = new Set([STATIC_CACHE, PAGE_CACHE, HANZI_CACHE]);
       for (const key of await caches.keys()) if (!keep.has(key)) await caches.delete(key);
       await self.clients.claim();
     })(),
@@ -28,14 +33,14 @@ async function trim(cacheName, max) {
   for (const key of keys.slice(0, Math.max(0, keys.length - max))) await cache.delete(key);
 }
 
-async function cacheFirst(request) {
-  const cache = await caches.open(STATIC_CACHE);
+async function cacheFirst(request, cacheName = STATIC_CACHE, max = MAX_STATIC_ENTRIES) {
+  const cache = await caches.open(cacheName);
   const hit = await cache.match(request);
   if (hit) return hit;
   const response = await fetch(request);
   if (response.ok) {
     await cache.put(request, response.clone());
-    trim(STATIC_CACHE, MAX_STATIC_ENTRIES);
+    trim(cacheName, max);
   }
   return response;
 }
@@ -71,6 +76,10 @@ self.addEventListener("fetch", (event) => {
 
   if (url.pathname.startsWith("/_next/static/")) {
     event.respondWith(cacheFirst(request));
+    return;
+  }
+  if (url.pathname.startsWith("/hanzi-data/")) {
+    event.respondWith(cacheFirst(request, HANZI_CACHE, MAX_HANZI_ENTRIES));
     return;
   }
   const isRsc = request.headers.get("RSC") === "1" || url.searchParams.has("_rsc");

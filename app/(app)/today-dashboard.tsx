@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ChevronRightIcon, FlameIcon, MapIcon, Volume2Icon } from "lucide-react";
+import { ChevronRightIcon, FlameIcon, MapIcon, PenLineIcon, Volume2Icon } from "lucide-react";
 import { toast } from "sonner";
 import { useEnrichQueue } from "@/components/enrich/enrich-queue";
 import { BarChart } from "@/components/charts/bar-chart";
@@ -54,7 +54,7 @@ export function TodayDashboard() {
     );
   }
 
-  const { counts, status, streak, daily, forecast, recent, wordOfDay, hsk } = data;
+  const { counts, status, streak, daily, forecast, recent, wordOfDay, hsk, write } = data;
   const total = counts.due + counts.fresh;
   const inProgress = status.learning + status.remembering;
 
@@ -85,6 +85,22 @@ export function TodayDashboard() {
           </p>
         )}
       </section>
+
+      {write && (
+        <Link
+          href="/write"
+          className="hover:bg-muted/40 flex items-center gap-3 rounded-xl border px-4 py-3 text-sm transition-colors"
+        >
+          <PenLineIcon className="text-muted-foreground size-4 shrink-0" />
+          <span className="tabular-nums">
+            <span className="font-medium">Luyện chữ</span>:{" "}
+            {write.due + write.fresh > 0
+              ? `${write.due} thẻ cần ôn · ${write.fresh} từ mới`
+              : `xong hôm nay (${write.done} lượt)`}
+          </span>
+          <ChevronRightIcon className="text-muted-foreground ml-auto size-4 shrink-0" />
+        </Link>
+      )}
 
       {hsk && (
         <Link

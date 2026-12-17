@@ -64,7 +64,8 @@ export function planStatusChange(
     }
 
     // known
-    const reviewed = wc.some((c) => c.fsrs.state !== State.New || c.fsrs.reps > 0);
+    // Only the review cards count: practising a word in Luyện chữ (`write`) says nothing about its meaning.
+    const reviewed = wc.some((c) => c.card_type !== "write" && (c.fsrs.state !== State.New || c.fsrs.reps > 0));
     if (reviewed) continue;
     const days = knownDuePair(opts.random);
     for (const [i, type] of (["recognize", "recall"] as const).entries()) {

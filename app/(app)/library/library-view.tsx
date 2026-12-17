@@ -23,6 +23,7 @@ import { plainPinyin, searchKey, toSimplified } from "@/lib/lang/zh";
 import { WORD_STATUS_LABEL, wordStatus, type WordStatus } from "@/lib/srs/status";
 import { isActiveStatus } from "@/lib/srs/status-change";
 import { cn } from "@/lib/utils";
+import { OUTSIDE_HSK_TAG } from "@/lib/import/vocab-merge";
 import { WordSheet } from "./word-sheet";
 
 const PAGE_SIZE = 100;
@@ -40,6 +41,16 @@ type IndexedWord = {
  * PLAN §10.5: catalog (HSK, not studied) and ignored words are only shown on request.
  */
 type View = "studying" | WordStatus | "known" | "catalog" | "ignored" | "all";
+
+/** HSK filter: a level, words outside the HSK list, or words a vocabulary file added (PLAN §11.3). */
+type HskFilter = "" | HskLevel | "none" | "file";
+
+function matchesHsk(word: Word, filter: HskFilter) {
+  if (!filter) return true;
+  if (filter === "none") return word.hsk_level === null;
+  if (filter === "file") return word.tags.includes(OUTSIDE_HSK_TAG);
+  return word.hsk_level === filter;
+}
 const LIST_VIEWS: WordListStatus[] = ["known", "catalog", "ignored"];
 const TARGETS: WordListStatus[] = ["learning", "known", "catalog", "ignored"];
 
@@ -58,7 +69,7 @@ export function LibraryView() {
   const [query, setQuery] = useState("");
   const [view, setView] = useState<View>("studying");
   const [tag, setTag] = useState("");
-  const [hsk, setHsk] = useState<"" | HskLevel | "none">("");
+  const [hsk, setHsk] = useState<HskFilter>("");
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [notEnriched, setNotEnriched] = useState(false);
@@ -120,7 +131,7 @@ export function LibraryView() {
     let hidden = 0;
     const list = indexed.filter((i) => {
       if (tag && !i.word.tags.includes(tag)) return false;
-      if (hsk === "none" ? i.word.hsk_level !== null : hsk && i.word.hsk_level !== hsk) return false;
+      if (!matchesHsk(i.word, hsk)) return false;
       if (notEnriched && i.word.enriched) return false;
       if (!matches(i)) return false;
       if (!inView(i, view)) {
@@ -243,7 +254,10 @@ export function LibraryView() {
         <NativeSelect
           value={hsk}
           onChange={(e) => {
-            setHsk(e.target.value as "" | HskLevel | "none");
+            const next = e.target.value as HskFilter;
+            setHsk(next);
+            // Words from a vocabulary file are catalog words: show them even from the default view.
+            if (next === "file" && view === "studying") setView("all");
             setLimit(PAGE_SIZE);
           }}
           aria-label="Cấp HSK"
@@ -255,6 +269,7 @@ export function LibraryView() {
             </option>
           ))}
           <option value="none">Ngoài HSK</option>
+          <option value="file">Ngoài HSK 2025 (từ file)</option>
         </NativeSelect>
         <label className="flex min-h-11 items-center gap-2 text-sm md:min-h-9">
           <Checkbox checked={notEnriched} onCheckedChange={setNotEnriched} />

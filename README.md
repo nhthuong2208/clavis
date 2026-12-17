@@ -78,6 +78,32 @@ từ đã có trong kho chỉ được điền thêm cấp/số thứ tự HSK. 
 trạng thái, nghĩa, ghi chú bạn đã sửa. Sau đó dùng trang **Lộ trình HSK** (sidebar trên máy tính; trên điện thoại
 mở từ Kho từ hoặc dòng HSK ở trang Hôm nay).
 
+## File từ vựng Excel + Luyện chữ (PLAN §11)
+
+Chạy 2 migration mới: `20261217000000_fix_zhu_terms.sql` (sửa 显著/著称/专著 bị lưu thành 着) và
+`20261218000000_write_cards.sql` (loại thẻ `write`).
+
+**Nạp file từ vựng** (mỗi sheet một cấp; cột STT · Từ vựng · Pinyin · Nghĩa · Tiếng Anh, có thể thêm Hán Việt, Loại từ):
+
+- Giao diện: **Nạp từ → File từ** → chọn file → kiểm tra sheet/cấp, ghép cột, xem trước → *Chạy thử & xem báo cáo* → *Nạp*.
+  App nhớ cách ghép cột cho lần sau.
+- Hoặc script (dùng `SUPABASE_SERVICE_ROLE_KEY` trong `.env.local`), luôn chạy thử trước:
+  ```bash
+  pnpm import:vocab data/private/hanzii/hsk.xlsx --dry-run \
+    --group "Từ ngoài đề cương (docx)=Từ mới, web chưa có"
+  ```
+  `--level "<sheet>=4"` (hoặc `=skip`) chọn cấp cho sheet không đoán được; `--group "<sheet>=<giá trị>"` chỉ nạp các dòng
+  có giá trị đó ở cột "Phân loại".
+- Từ đã có chỉ được điền ô còn trống (nghĩa, tiếng Anh, Hán Việt, loại từ); pinyin đề cương được giữ, pinyin khác lưu ở
+  `extra.pinyin_alt`. Từ ngoài HSK 2025 được thêm ở trạng thái Chưa học, nhãn `ngoài HSK 2025` (Kho từ → Cấp HSK →
+  *Ngoài HSK 2025 (từ file)*). Chạy lại không tạo trùng.
+- File cá nhân đặt trong `data/private/` (đã có trong `.gitignore`, không commit).
+
+**Luyện chữ** (`/write`, sidebar trên máy tính; trên điện thoại mở từ trang Hôm nay): nhìn nghĩa → ra chữ, dạng bài khó dần
+theo độ nhớ: Chọn chữ → Ghép chữ → Gõ chữ → Viết tay (Hanzi Writer). Cài đặt riêng trong **Cài đặt → Học tập → Luyện chữ**.
+Dữ liệu nét chữ (`hanzi-writer-data`) được chép vào `public/hanzi-data` khi `pnpm install`; đáp án nhiễu giống mặt chữ lấy
+từ `data/chars/similar.json` (tạo lại: `pnpm build:similar <dictionary.txt>`, xem `data/chars/SOURCE.md`).
+
 ## Cài lên điện thoại (PWA)
 
 - iPhone (Safari): nút Chia sẻ → **Thêm vào MH chính**. Android (Chrome): menu ⋮ → **Cài đặt ứng dụng**.
